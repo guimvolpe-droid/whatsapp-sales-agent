@@ -1,10 +1,10 @@
 // A rule-based stand-in for a language model, used by `npm run demo` and the offline eval. It speaks the same JSON
 // protocol as a real model (replies + tool_calls + memory + summary) and goes through the same brain, guardrails and
-// channel. It is NOT an AI: it matches keywords, so it shows the plumbing, not the conversation quality.
+// channel. It is not a language model: it matches keywords, so it shows the plumbing, not the conversation quality.
 //
 // Two behaviors exist only to make the agent loop visible without an API key:
-//   - a price question first calls lookup_offer with no reply, then answers with markers after the tool result;
-//   - a quantity outside the table (e.g. "4 vídeos") first gets an invented price ON PURPOSE. The guardrail refuses
+//   - a price question first calls lookup_offer with no reply, then answers with markers after the tool result.
+//   - a quantity outside the table (e.g. "4 vídeos") first gets an invented price on purpose. The guardrail refuses
 //     it (money_not_in_table) and the corrective retry gets the right answer from the table.
 const fold = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 

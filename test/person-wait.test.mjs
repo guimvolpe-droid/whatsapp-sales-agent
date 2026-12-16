@@ -1,5 +1,5 @@
-// Person wait: an ask for a person notifies the owner and waits. If the owner writes in time the bot goes silent;
-// if not, the bot says it could not reach anyone and keeps serving. A second ask hands the chat over for good.
+// Person wait: an ask for a person notifies the owner and waits. If the owner writes in time, the bot goes silent.
+// If not, the bot says it could not reach anyone and keeps serving. A second ask hands the chat over for good.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { personAsk, personWaitDue, personWaitExpired, personWaitAfterRelease, PERSON_WAIT_MS } from "../src/person-wait.mjs";

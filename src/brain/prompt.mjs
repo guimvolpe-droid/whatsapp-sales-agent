@@ -1,5 +1,5 @@
-// System prompt and per-turn context. The prompt text is pt-BR (it reaches the model, and the model writes to
-// pt-BR customers); the code around it is English. Every business fact comes from the pack.
+// System prompt and per-turn context. The prompt text is pt-BR because the model writes to pt-BR customers.
+// The code around it is English. Every business fact comes from the pack.
 import { nowLine } from "./hours.mjs";
 
 export const MEMORY_FIELDS = Object.freeze(["name", "business", "purpose", "package", "quantity", "idea", "other_interest", "notes"]);
@@ -75,7 +75,7 @@ const KIND_NOTE = {
   image_caption: "(a pessoa mandou uma imagem que você não vê, com esta legenda)",
 };
 
-// The new customer message always goes last, under this heading. Providers and the demo model rely on it.
+// The new customer message always goes last, under this heading. The demo model finds the message by it.
 export const NEW_MESSAGE_HEADING = "# Mensagem nova do cliente";
 
 export function turnPrompt({ pack, now, inHours, slot, firstReply, state, summary, history, message, maxReplies, maxChars = 700 }) {

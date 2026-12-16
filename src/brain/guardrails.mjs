@@ -14,8 +14,8 @@ const splitSentences = (r) => r.split(/(?<=[.?!])\s+|\n+/);
 
 // ------------------------------------------------------------ before the model
 
-// Risk to life: code, before the model, never a sales answer. Biased to catch paraphrases: a false alarm costs a
-// CVV message, a miss costs more. "não aguento mais" counts alone or with nada/viver/a vida/tudo, not with a
+// Risk to life: code, before the model, never a sales answer. Biased to catch paraphrases: a false alarm costs one
+// message pointing to the CVV crisis line (188), a miss costs more. "não aguento mais" counts alone or with nada/viver/a vida/tudo, not with a
 // complaint about the service ("não aguento mais esperar").
 const LIFE_RISK = [
   /\bme matar\b/, /\bmatar a mim\b/, /\bsuicid/, /\btirar (a )?(minha )?(propria )?vida\b/, /\bquero morrer\b/, /\bvontade de morrer\b/,
@@ -109,7 +109,7 @@ export function isPersonAsk(text) {
 export const PERSON_WORD = /\b(pessoa|pessoas|humano|humana|atendente|alguem|gente|equipe|responsavel|dono|dona)\b/;
 
 // The bot saying a handoff was already done ("já foi encaminhado", "já passei"). Right only while a handoff is
-// active; with none, the owner was never told.
+// active. With none, the owner was never told.
 const HANDOFF_DONE = /\bj[aá] (foi |esta |está |tinha sido )?(encaminhad|passad|repassad|registrad|transferid)\w*|\bj[aá] (passei|encaminhei|avisei|repassei|transferi|chamei)\b|\bj[aá] (esta|está) com (a|uma) pessoa\b/i;
 export function claimsHandoffDone(text) {
   return HANDOFF_DONE.test(text);
@@ -128,7 +128,8 @@ export function promisesHandoff(text) {
   return HANDOFF_PROMISE.some((r) => r.test(t));
 }
 
-// CPF (11 digits with or without dots) and card numbers (13 to 19 digits, spaces or dashes).
+// CPF (11 digits, dots and dash optional) and card numbers (13 to 19 digits, spaces or dashes). No check digits
+// here, so phone numbers (11 or 13 digits) are masked too.
 const CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
 const CARD = /\b(?:\d[ -]?){13,19}\b/g;
 export const REMOVED = "[número removido]";

@@ -7,8 +7,9 @@
 //
 // Env: PORT (8790), HOST (127.0.0.1), CHATBOT_PROVIDER (fake | anthropic | openai), OWNER_TOKEN (required when
 // HOST is not loopback), CHATBOT_DATA_DIR (.data), OWNER_HOLD_HOURS (unset = the owner holds until release),
-// BRAIN_TIMEOUT_MS (45000), PERSON_WAIT_MIN (5; 0 = an ask for a person is a handoff at once), PUSH_URL (optional).
-// WhatsApp: WA_APP_SECRET, WA_VERIFY_TOKEN, WA_PHONE_NUMBER_ID, WA_ACCESS_TOKEN, WA_ALLOWLIST, WA_SEND, OWNER_PHONE.
+// BRAIN_TIMEOUT_MS (45000), PERSON_WAIT_MIN (5, and 0 makes an ask for a person a handoff at once), PUSH_URL (optional).
+// WhatsApp: WA_APP_SECRET, WA_VERIFY_TOKEN, WA_PHONE_NUMBER_ID, WA_ACCESS_TOKEN, WA_ALLOWLIST, WA_ALLOW_ALL, WA_SEND,
+// OWNER_PHONE.
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -66,10 +67,10 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   const web = createWebApi(deps);
 
   if (env.WHATSAPP_ENABLED === "1") {
-    // A panel reply to a WhatsApp customer goes through the API (in coexistence the Business app does it on its own).
+    // An owner reply typed in the panel reaches a WhatsApp customer through the Cloud API.
     deps.deliverOwnerMessage = (session, text) => sender.sendText(session.id.replace(/^wa:/, ""), text);
   }
-  // The "não consegui falar com ninguém agora" text after a wait for a person. The web page shows it by polling.
+  // The "could not reach anyone" text after a wait for a person runs out. The web page gets it by polling.
   deps.deliverBotMessage = (session, replies, quickReplies) =>
     session.channel === "whatsapp" ? sender.sendReplies(session.id.replace(/^wa:/, ""), replies, quickReplies || []) : undefined;
   const stopPersonWait = startPersonWaitTimer(deps);

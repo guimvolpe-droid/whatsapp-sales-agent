@@ -1,8 +1,9 @@
-// The business pack: everything the brain knows about one business, built from two files in src/business/
-// (a JSON table and a markdown knowledge base). The brain code holds no price, text or rule of a business:
-// swap the files and the same code sells something else.
+// The business pack: what the brain knows about one business, built from two files in src/business/ (a JSON table
+// and a markdown knowledge base). Prices, lead times, the knowledge base and most customer texts live there.
+// Known gap: some business-specific pieces are still in code (the quick-reply buttons in buttons.mjs, the
+// "vídeos|reels" quantity pattern in guardrails.mjs, a few fixed texts in index.mjs).
 //
-// The pack is plain JSON-able data, so it can be built once, written to a file and loaded anywhere.
+// The pack is plain JSON-serializable data.
 //
 // Markers: the model never writes a price, a quantity or a lead time. It writes {{offer.reels-3.price}} and the
 // code renders the value from the table. The guardrails then refuse any amount or lead time that is not in the
@@ -74,7 +75,7 @@ export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = 
   markers["business.name"] = table.business.name;
   markers["business.city"] = table.business.city;
 
-  // The knowledge base keeps its offer markers (the model learns to write them); only the business facts render.
+  // The knowledge base keeps its offer markers, so the model learns to write them. Only the business facts render.
   const kbText = kbRaw.replaceAll("{{business.city}}", table.business.city).replaceAll("{{business.name}}", table.business.name);
 
   return {

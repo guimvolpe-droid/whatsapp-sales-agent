@@ -22,8 +22,8 @@ export const CHANNEL_TEXTS = {
     "Ainda estou com problema para responder. A pessoa da equipe já recebeu sua conversa.",
 };
 
-// Error text plus when the person answers, in the brain's words (America/Sao_Paulo, never the server clock).
-// Inside the owner's hours the sentence is empty and the text stays as it is.
+// Error text plus the brain's sentence on when a person answers. It uses DEFAULT_HOURS, not the business pack's
+// hours. Inside the owner's hours the sentence is empty and the text stays as it is.
 export function errorText(again, now) {
   const base = again ? CHANNEL_TEXTS.brain_error_again : CHANNEL_TEXTS.brain_error;
   const when = ownerHoursSentence(now);
@@ -52,7 +52,7 @@ function locksFor(store) {
 
 /**
  * deps = { store, brain, notifier, clock?, ownerHoldHours?, brainTimeoutMs?, log? }
- * brain.reply(ReplyInput) -> ReplyOutput (chatbot/contracts.mjs)
+ * brain.reply(ReplyInput) -> ReplyOutput (src/contracts.mjs)
  */
 export async function handleCustomerMessage(deps, msg) {
   const { turn } = locksFor(deps.store);
@@ -75,7 +75,7 @@ async function customerTurn(deps, msg) {
     else if (msg.customer) session.customer = { ...session.customer, ...msg.customer };
 
     const previous = session.history.slice();
-    if (session.optedOutAt) session.optedOutAt = null; // she wrote again
+    if (session.optedOutAt) session.optedOutAt = null; // the customer wrote again
     // A button the bot did not offer in this conversation is plain text with its title.
     const offered = msg.buttonId && (session.quickReplies || []).some((q) => q.id === msg.buttonId);
     const buttonId = offered ? msg.buttonId : null;
@@ -235,11 +235,11 @@ export async function importHistory(deps, { conversationId, channel, messages = 
   });
 }
 
-// The waits for a person whose deadline passed (person-wait.mjs). Run by a timer (the dev server: every 15 s) or by
-// a scheduler in production (one delayed job per wait). For each expired wait with no owner move, the brain gives the "não consegui
-// falar com ninguém agora" text, the bot says it, the handoff is cleared (mode bot) and the bot keeps serving.
-// A wait the owner took (owner message, #assumir, panel) ends with no text. Takes the turn queue, so it never lands in
-// the middle of a customer turn. deps.deliverBotMessage(session, replies, quickReplies) sends it on WhatsApp.
+// The waits for a person whose deadline passed (person-wait.mjs). Run by startPersonWaitTimer, every 15 s.
+// For each expired wait with no owner move, the brain gives its "could not reach anyone" text, the bot says it,
+// the handoff is cleared (mode bot) and the bot keeps serving. A wait the owner took (owner message, #assumir,
+// panel) ends with no text. Takes the turn queue, so it never lands in the middle of a customer turn.
+// deps.deliverBotMessage(session, replies, quickReplies) sends the text on WhatsApp.
 export async function expirePersonWaits(deps) {
   const { store, clock = () => new Date() } = deps;
   const now = clock();
@@ -338,9 +338,9 @@ async function runActions(deps, session, actions, at) {
         notified: first || escalate ? false : Boolean(prev.notified),
       };
       session.mode = "handoff_pending";
-      // An ask for a person waits for the owner (a.wait_ms). The channel keeps the deadline and the owner epoch of
-      // now: an owner move after this (message, #assumir, panel) ends the wait with the owner; else expirePersonWaits
-      // asks the brain for the "não consegui" text when the deadline passes.
+      // An ask for a person waits for the owner (a.wait_ms). The channel keeps the deadline and the current owner
+      // epoch. An owner move after this (message, #assumir, panel) ends the wait with the owner. If none comes,
+      // expirePersonWaits asks the brain for its "could not reach anyone" text when the deadline passes.
       const waitMs = Number(a.wait_ms) > 0 ? Number(a.wait_ms) : 0;
       if (waitMs) session.personWait = { status: "waiting", at, deadline: new Date(Date.parse(at) + waitMs).toISOString(), epoch: session.ownerEpoch || 0 };
       // Notify once per handoff. A repeated handoff in the same pending period does not spam the owner.
@@ -384,8 +384,8 @@ function sanitizeBrainResult(r) {
   return { replies, actions, summary: typeof r.summary === "string" ? r.summary : null, state: r.state, quickReplies, meta: r.meta || null };
 }
 
-// Buttons are a shortcut, never a cage. Each one is { id, title }. Max 10 (WhatsApp list limit).
-// Titles over 24 chars are cut by the WhatsApp adapter, the web shows them whole.
+// Each button is { id, title }. Max 10 (WhatsApp list limit). The WhatsApp sender cuts long titles (20 chars on
+// reply buttons, 24 on list rows). The web shows them whole.
 export function normalizeQuickReplies(list) {
   if (!Array.isArray(list)) return [];
   const out = [];

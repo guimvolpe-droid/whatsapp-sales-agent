@@ -95,8 +95,8 @@ function makeWebhook(extraVars = {}, reply) {
   let last;
   const deps = {
     env: vars, sender, log: () => {},
-    // Fixed clock next to the fixture timestamps (1796680000 = 07/12/2026 21:46 UTC), so the 24 h owner hold
-    // does not expire with the wall clock and turn this file into a time bomb.
+    // Fixed clock right after the fixture timestamps (1796680000 = 07/12/2026 21:46 UTC), so no test depends on
+    // the wall clock.
     clock: () => new Date("2026-12-07T22:00:00Z"),
     store: createSessionStore(memoryKV()),
     notifier: createNotifier([async (e) => notices.push(e)]),

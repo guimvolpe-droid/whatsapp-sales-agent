@@ -1,5 +1,6 @@
 // Owner notifications: a handoff, or interest in a service that does not exist yet.
-// Sinks are composable: the dev server uses the file and console sinks; email, WhatsApp and push are injected.
+// A sink is an async function of the event. The dev server uses the file and console sinks, and adds push and
+// WhatsApp from the environment.
 // Owner-facing texts are pt-BR, like the owner.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
@@ -58,7 +59,7 @@ export function consoleSink(log = console.log) {
   return async (event) => log(`[aviso ao dono] ${event.kind}\n${event.text}\n`);
 }
 
-// sendEmail({ subject, text }) and sendWhatsApp(text) are injected so tests never touch the network.
+// sendEmail({ subject, text }) and sendToOwner(text) are injected, so tests never touch the network.
 export function emailSink(sendEmail) {
   return async (event) => sendEmail({ subject: (event.urgent ? "URGENTE " : "") + (event.kind === "handoff" ? "Chatbot: conversa passada para você" : "Chatbot: interesse registrado"), text: event.text });
 }
@@ -71,7 +72,7 @@ export function whatsappOwnerSink(sendToOwner) {
 
 // Push to the owner's phone through any HTTP push service that takes a POST with a text body. The push carries no
 // customer data (no name, number or text): a push URL is often readable by whoever knows it. Only events with
-// push: true ring (wait for a person, urgent reason); the full notice goes by the other sinks.
+// push: true ring (wait for a person, urgent reason). The full notice goes by the other sinks.
 export function pushText(event) {
   const where = event.channel === "whatsapp" ? "no WhatsApp" : "no chat do site";
   if (event.waitMin) return `Um cliente pediu para falar com uma pessoa ${where}. Se você responder em até ${event.waitMin} minutos, o bot para. Se não, ele avisa o cliente e segue.`;
@@ -98,7 +99,6 @@ export function createNotifier(sinks = []) {
   };
   return {
     async handoff({ session, reason, summary, urgent = false, waitMin = 0 }) {
-      // push: true asks the push sink to ring the owner's phone: a wait for a person or an urgent reason.
       return emit({ kind: "handoff", at: new Date().toISOString(), conversationId: session.id, reason, urgent, waitMin, push: Boolean(waitMin) || urgent,
         channel: session.channel, text: handoffText({ session, reason, summary, urgent, waitMin }) });
     },

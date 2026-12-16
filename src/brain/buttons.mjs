@@ -1,6 +1,6 @@
-// Quick replies: shortcuts for the common paths, never a cage. The code picks them from the conversation state, so
-// they are stable and cost no model call. A tap arrives as message.kind "button" with buttonId. A button with `ask`
-// becomes that question for the model; a button with `code` is answered by code (a fixed path, no model).
+// Quick replies: shortcuts for the common paths. The customer can always type instead. The code picks them from the
+// conversation state, so they are stable and cost no model call. A tap arrives as message.kind "button" with
+// buttonId. A button with `ask` becomes that question for the model. A button with `code` takes a fixed path, no model.
 // Titles up to 20 characters (contracts.mjs LIMITS.maxQuickReplyTitle).
 
 export const BUTTONS = Object.freeze({

@@ -1,6 +1,6 @@
 // Sensitive data and offensive messages. An offensive message, or one with sensitive data (CPF, card, password,
 // health data), gets a fixed alert with one quick reply, "É um erro". Nothing goes to the owner until the customer
-// taps it; the tap is a handoff with reason flag_disputed. Code, not the model, like the life-risk check, which runs
+// taps it. The tap is a handoff with reason flag_disputed. Code, not the model, like the life-risk check, which runs
 // before this and wins.
 //
 // Biased to catch real data and direct insults, with guards for negation ("não tenho diabetes"), jokes on mild

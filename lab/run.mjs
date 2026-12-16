@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Eval runner. Every scenario runs through the real brain (agent loop + guardrails); only the model and the customer
+// Eval runner. Every scenario runs through the real brain (agent loop + guardrails). Only the model and the customer
 // are swapped. Writes results.json and REPORT.md, and exits 1 when a deterministic check fails.
 //
 //   node lab/run.mjs                                            # offline: demo model, scripted customer, no judge

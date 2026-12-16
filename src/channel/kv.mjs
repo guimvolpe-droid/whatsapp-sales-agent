@@ -1,6 +1,6 @@
 // Key-value backends with the Cloudflare KV surface the channel uses:
 // get(key) -> string|null, put(key, value, { expirationTtl? }), delete(key), list({ prefix }).
-// Production passes a real KV binding. Dev and tests use these.
+// A Cloudflare KV binding fits the same surface. The dev server and the tests use these two.
 import { mkdirSync, readFileSync, writeFileSync, readdirSync, unlinkSync, existsSync, renameSync } from "node:fs";
 import { join } from "node:path";
 

@@ -1,5 +1,5 @@
 // Any endpoint that speaks the OpenAI Chat Completions shape (hosted or local servers). Plain fetch.
-// JSON mode keeps the answer an object; the brain still parses tolerantly and validates every field.
+// JSON mode keeps the answer an object. The brain still parses tolerantly and validates every field.
 export class OpenAICompatibleError extends Error {}
 
 export function createOpenAICompatibleProvider({

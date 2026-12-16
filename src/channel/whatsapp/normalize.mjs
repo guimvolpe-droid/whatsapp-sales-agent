@@ -55,7 +55,7 @@ export function normalizeMeta(body) {
   return out;
 }
 
-// Click-to-WhatsApp ad referral -> contract shape { source, ref }.
+// Click-to-WhatsApp ad referral -> the contract's { source, ref }, plus the ad headline.
 function referral(r) {
   if (!r || typeof r !== "object") return null;
   return { source: r.source_type || "unknown", ref: r.source_id || r.source_url || r.ctwa_clid || null, headline: r.headline || null };
@@ -79,7 +79,7 @@ function content(m) {
     }
     case "audio":
     case "voice":
-      // No transcription in this version. The brain answers kind "unsupported" + media "audio" with a handoff.
+      // Audio is not transcribed. The brain answers kind "unsupported" with a media_unsupported handoff.
       return { kind: "unsupported", text: "", media: "audio" };
     case "sticker":
     case "location":

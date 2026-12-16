@@ -1,5 +1,5 @@
-// Owner hours: when a person of the team answers. Always computed in the owner's time zone, never from the
-// server clock. The business pack can override every field (holidays included).
+// Owner hours: when a person of the team answers. Always computed in the business time zone, never in the
+// server's local time zone. The business pack can override every field (holidays included).
 
 export const DEFAULT_HOURS = Object.freeze({
   timezone: "America/Sao_Paulo",

@@ -1,5 +1,5 @@
-// Web chat API and owner panel API. Request -> Response (WHATWG fetch types), no framework, so the same handler runs
-// in Node (server.mjs) or in an edge runtime.
+// Web chat API and owner panel API. Request -> Response (WHATWG fetch types), no framework. server.mjs adapts Node's
+// http server to it.
 import { safeEqual } from "../whatsapp/signature.mjs";
 import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver } from "../conversation.mjs";
 import { REASON_LABELS } from "../notifier.mjs";
@@ -92,7 +92,7 @@ export function createWebApi(deps) {
   };
 }
 
-// What the customer sees. Owner messages show as the team. No summary, no state, no handoff reason.
+// What the customer sees: no summary, no state, no handoff reason. The page labels owner messages as the team.
 // Customer messages carry their client id, so the page can tell its own bubble from a poll (no double bubble).
 export function customerView(s) {
   return s.history.map(({ seq, role, text, at, id, prelude }) =>

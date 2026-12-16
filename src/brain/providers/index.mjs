@@ -1,5 +1,5 @@
 // The provider seam. The brain only needs { name, complete({ system, messages, timeoutMs }) -> Promise<string> }.
-// Pick one by name; credentials come only from environment variables.
+// Pick one by name. Credentials come only from environment variables.
 //
 //   fake        rule-based demo model, offline (default)
 //   anthropic   ANTHROPIC_API_KEY, ANTHROPIC_MODEL, optional ANTHROPIC_EFFORT

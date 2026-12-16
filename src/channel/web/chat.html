@@ -148,14 +148,14 @@
   // crypto.randomUUID only exists on https or localhost. The page may be opened by a LAN address.
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
 
-  // Delivery: the reply must reach the screen even if the POST
-  // answer gets lost on the way (tunnel, phone network, tab in the background). So:
-  // - the POST gives up after POST_TIMEOUT_MS (AbortController);
+  // Delivery: the reply must reach the screen even if the POST answer gets lost on the way (tunnel, phone network,
+  // tab in the background). So:
+  // - the POST gives up after POST_TIMEOUT_MS (AbortController).
   // - a poll of GET /api/chat?after=seq runs every POLL_MS, also during the turn, and ends the turn when a reply
-  //   newer than the customer's message is there;
-  // - coming back to the tab (visibilitychange, pageshow, online) polls right away;
+  //   newer than the customer's message is there.
+  // - coming back to the tab (visibilitychange, pageshow, online, focus) polls right away.
   // - every bubble is shown once: by seq, and the customer's own message by its client id.
-  // postTimeoutMs in the URL only serves the delivery test.
+  // A postTimeoutMs query parameter overrides the POST timeout, to try the poll path by hand.
   const POST_TIMEOUT_MS = Number(new URLSearchParams(location.search).get("postTimeoutMs")) || 30000, POLL_MS = 2500, WAIT_CAP_MS = 75000;
   const sentIds = new Set();
   let turn = null; // { clientMessageId, customerSeq, startedAt, note }

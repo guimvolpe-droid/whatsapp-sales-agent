@@ -8,9 +8,10 @@
 //   1. Code paths first (no model): empty or unsupported media, risk to life, sensitive data or offensive message,
 //      opt-out, fixed buttons, bare greeting on the first turn.
 //   2. The model loop: at most MAX_STEPS calls. The model answers in JSON with replies and tool calls. lookup_offer
-//      feeds the table back and loops; every other output goes through the code guardrails. A reply that breaks one
-//      goes back to the model once with the list of violations (corrective retry). If it still breaks, the customer
-//      gets an honest fallback text and the owner gets the chat (bot_error).
+//      feeds the table back and loops. Every other output goes through the code guardrails. A reply that breaks one
+//      goes back to the model once with the list of violations (corrective retry). If it still breaks, a sentence
+//      level violation only loses its sentence. Anything else gets an honest fallback text and the owner gets the
+//      chat (bot_error).
 //   3. Code rules after the model that it cannot skip: the scam question always gets the official-number sentence
 //      and a handoff, a payment claim always goes to a person, a discount ask always goes to a person.
 //   4. Tool calls become actions for the channel, with fixed customer texts chosen by code from the reason and the
@@ -30,7 +31,7 @@ import {
 export const TOOL_NAMES = Object.freeze(["lookup_offer", "handoff_to_human", "register_interest", "opt_out", "off_topic"]);
 export const MAX_STEPS = 4; // model calls per turn: lookups plus one corrective retry
 const HISTORY_WINDOW = 20;
-export const TURN_DEADLINE_MS = 40000; // the channel gives up at 45 s
+export const TURN_DEADLINE_MS = 40000; // under the dev server's 45 s channel timeout (BRAIN_TIMEOUT_MS)
 const MIN_CALL_MS = 4000;
 const SUMMARY_MAX = 600;
 
@@ -99,8 +100,9 @@ export function handoffText(reason, pack, now, { repeat = false, textId = null }
   return `${specific} ${ownerHoursSentence(now, pack.hours)}`;
 }
 
-// Reads the history from the newest message back, for a call with no state: one of our handoff texts means the chat
-// was already passed (its reason, or "generic"), and an owner message found first means the person took it ("ended").
+// Reads the history from the newest message back, for when the state alone cannot tell: one of our handoff texts
+// means the chat was already passed (its reason, or "generic"), and an owner message found first means the person
+// took it ("ended").
 export function inferHandoffFromHistory(history, pack) {
   const head = (t) => (t ?? "").split(/(?<=[.?!])\s+/)[0];
   for (const h of [...history].reverse()) {
@@ -199,8 +201,9 @@ function flagDisputeWhy(history, pack, state) {
   return `A pessoa tocou em "É um erro" no alerta de ${label}.${msg}`;
 }
 
-// Keep the turn inside the contract: 3 balloons, 350 chars each, 700 in total. The model text gives way first,
-// then the intro. The safety and handoff texts stay.
+// Keep the turn inside the contract: 3 balloons, 700 chars in total. The model balloons merge or drop first, then
+// the fixed texts after the first one (the intro, when a warning comes before it). The first fixed text and the
+// handoff texts always stay.
 function fitTurn(pre, model, tail) {
   const p = [...pre];
   const m = [...model];
@@ -425,7 +428,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
 
       if (r.violations.length) {
         meta.violations.push(...r.violations);
-        // After the retry, sentence-level violations drop only their sentences; anything else ends in the fallback.
+        // After the retry, sentence-level violations drop only their sentences. Anything else ends in the fallback.
         if (retried && r.violations.every((v) => SOFT_SENTENCE_CODES.has(v.code))) {
           r.replies = dropSoftSentences(r.replies);
           if (r.replies.length || r.tools.length) { meta.dropped = [...new Set(r.violations.map((v) => v.code))]; result = r; break; }
@@ -464,7 +467,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
       if (!hasHandoff()) result.tools.push({ name: "handoff_to_human", reason: "scam_concern",
         summary: codeSummary("A pessoa perguntou se é golpe ou se o número é oficial. O assistente disse o aviso do número oficial.", state, history, text) });
     }
-    // "Já paguei": a payment the bot cannot see always goes to a person; anger makes it persistent_frustration.
+    // "Já paguei": a payment the bot cannot see always goes to a person. Anger makes it persistent_frustration.
     if (isPaidClaim(text)) {
       const angry = isAngry(rawText);
       const h = result.tools.find((t) => t.name === "handoff_to_human");
@@ -541,7 +544,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
 
   // Text the channel can show right away, before reply() calls the model: the fixed intro on the first answer of a
   // chat, so the customer sees something in a second. Empty when the turn is answered by code anyway. The channel
-  // stores it as a bot message; reply() then sees it in the history and does not send it again.
+  // stores it as a bot message, and reply() sees it in the history and does not send it again.
   async function prelude(input) {
     const p = await getPack();
     const state = normalizeState(input.state);
@@ -561,7 +564,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     reply,
     prelude,
     // The channel reports that the wait for a person ran out and the owner did not take the chat. The bot says it
-    // could not reach anyone now and goes on; the next ask for a person is an ordinary handoff.
+    // could not reach anyone now and goes on. The next ask for a person is an ordinary handoff.
     async personTimeout(stateIn) {
       const p = await getPack();
       const state = normalizeState(stateIn);

@@ -1,5 +1,5 @@
 // Outbound WhatsApp messages through the Cloud API.
-// dryRun (the default) builds the requests and records them in `outbox` without any network call.
+// Every request is recorded in `outbox`. dryRun (the default) stops there, with no network call.
 //
 // POST https://graph.facebook.com/<version>/<phone_number_id>/messages, Authorization: Bearer <token>
 // Limits (Cloud API docs): text body 4096, interactive body 1024, reply buttons max 3 with title 20,

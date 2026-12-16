@@ -1,5 +1,5 @@
-// The contract between the channel and the brain. The brain never sees WhatsApp, HTTP or the store;
-// the channel never sees prompts, models or business rules. Both sides validate against this file.
+// The contract between the channel and the brain. The brain never sees WhatsApp, HTTP or the store.
+// The channel never sees prompts, models or business rules. Both sides validate against this file.
 //
 //   brain.reply(ReplyInput) -> Promise<ReplyOutput>
 //
@@ -18,17 +18,19 @@
 //
 // ReplyOutput = {
 //   replies: string[],              // 0 to 3 balloons, plain pt-BR, markers already resolved
-//   actions: Action[],              // side effects the CHANNEL runs
-//   quick_replies: [{ id, title }], // 0 to 10. A shortcut, never a cage: the customer can always type
+//   actions: Action[],              // side effects the channel runs
+//   quick_replies: [{ id, title }], // 0 to 10. The customer can always type instead
 //   summary: string|null,
 //   state: object,
-//   meta: { provider, attempts, violations: [], fallback: boolean, ms, path },  // logs and evals only
+//   meta: { provider, attempts, violations: [], fallback: boolean, ms, path, maskedText? },
+//     for logs and evals, except maskedText: the masked current message, which the channel stores in its place.
 // }
 //
 // Action =
-//   { type: "handoff_to_human", reason, summary, in_hours: boolean, next_slot: string|null, wait_ms?: number }
+//   { type: "handoff_to_human", reason, summary, in_hours: boolean, next_slot: string|null, wait_ms?: number, urgent?: boolean }
 //     wait_ms only with asked_for_person (person-wait.mjs): the channel notifies the owner and, if the owner does not
 //     act in wait_ms, calls brain.personTimeout(state) and sends its text. Left out = an ordinary handoff.
+//     urgent is set on the life-risk path. The channel also treats URGENT_REASONS as urgent.
 // | { type: "register_interest", product, note }
 // | { type: "opt_out" }
 //

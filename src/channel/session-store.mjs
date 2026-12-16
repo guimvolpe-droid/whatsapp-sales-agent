@@ -5,7 +5,7 @@
 //   seen:<channel>:<messageId>   dedupe marker for an inbound message id (TTL)
 //
 // The KV surface (get/put/delete/list with TTL) matches Cloudflare KV, so a Worker binding fits. Eventually
-// consistent KV makes dedupe best effort across regions; a strongly consistent store removes that caveat.
+// consistent KV makes dedupe best effort across regions. A strongly consistent store removes that caveat.
 
 export const MAX_HISTORY = 40;
 const SEEN_TTL_S = 3 * 24 * 3600;
@@ -20,7 +20,7 @@ export function newSession({ id, channel, at, customer = {} }) {
     history: [],
     summary: null,
     mode: "bot", // bot | handoff_pending | owner
-    handoff: null, // { at, reason, summary, notified }
+    handoff: null, // { at, reason, reasons, summary, urgent, notified }
     ownerLastAt: null,
     interests: [],
     seq: 0, // monotonic message counter, lets the web page poll "after=<seq>"

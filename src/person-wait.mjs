@@ -5,14 +5,14 @@
 //   2. The owner can take the conversation at any time: an owner message (WhatsApp Business app echo, owner panel, #assumir command) silences the bot.
 //   3. The customer asks for a person: the owner gets a push and the bot waits PERSON_WAIT_MS (5 min by default). The customer
 //      hears that the bot is checking who is available.
-//   4. Nobody took it in 5 min: the bot says it could not reach anyone now and keeps serving the customer.
+//   4. Nobody took it in time: the bot says it could not reach anyone now and keeps serving the customer.
 //   5. The customer still wants only a person: the bot says a person may get in touch in the next hours, and the
 //      conversation goes to the owner (an ordinary handoff, notified once).
 //
 // pw (person wait), kept in the brain state and mirrored by the channel in the session:
 //   null                                  nothing asked yet (or the owner gave the chat back)
 //   { status: "waiting", at, deadline }   push sent, waiting for the owner
-//   { status: "taken", at }               the owner wrote inside the wait (the channel sets it)
+//   { status: "taken", ..., takenAt }     the owner wrote inside the wait (the channel sets it)
 //   { status: "unavailable", at }         the wait ran out, the bot said so and kept going
 //   { status: "handed", at }              the customer insisted on a person: ordinary handoff to the owner
 
@@ -25,9 +25,9 @@ const valid = (pw) => pw && typeof pw === "object" && PERSON_WAIT_STATUSES.inclu
 /**
  * The customer asked for a person (button, typed ask, or the model's asked_for_person).
  * @returns {{ step: "start_wait"|"still_waiting"|"only_person", pw: object }}
- *   start_wait     push to the owner + "vou ver se tem alguém" text, handoff with wait_ms
- *   still_waiting  asked again inside the wait: no new push, "ainda estou vendo" text
- *   only_person    the wait already ran out (or was handed): the "só com uma pessoa" text and an ordinary handoff
+ *   start_wait     push to the owner, the person_checking text, a handoff with wait_ms
+ *   still_waiting  asked again inside the wait: no new push, the person_still_checking text
+ *   only_person    the wait already ran out (or was handed): the person_only text and an ordinary handoff
  */
 export function personAsk(pw, { now, waitMs = PERSON_WAIT_MS }) {
   const at = iso(now);
