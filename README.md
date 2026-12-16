@@ -15,6 +15,24 @@ The business in this repo is fictional: "Estúdio Lume", a small video studio wi
 made-up packages and prices. All conversations, scenarios and phone numbers are
 synthetic.
 
+## Stack
+
+| Layer | Technology |
+|---|---|
+| Language and runtime | Node.js 20 or later, plain JavaScript as ES modules (`.mjs`) |
+| Dependencies | None, at runtime or in tests. Only Node built-ins: `node:http`, `node:crypto`, `node:fs`, `node:test` |
+| HTTP | `node:http` server for the customer chat API, the owner panel API and the WhatsApp webhook |
+| Messaging | WhatsApp Cloud API (Meta Graph API, v21.0 by default). Webhook with HMAC-SHA256 signature check, Graph API sender, dry-run unless enabled |
+| LLM | Anthropic Messages API over `fetch` (JSON schema structured output, prompt caching on the system prompt) and any OpenAI-compatible endpoint, both behind one provider interface. An offline demo model for local runs and CI |
+| Front end | Plain HTML, CSS and JavaScript for the customer chat page and the owner panel, no framework |
+| Storage | Key-value store with TTL, file-backed under `.data/` or in memory. The interface is the seam for Redis or a database |
+| Concurrency | Per-conversation turn queue and write queue, in-process locks |
+| Tests | `node:test`, 87 tests, offline |
+| Evals | `lab/`: JSON scenarios, deterministic checks, LLM-simulated customer, LLM judge, Markdown and JSON report |
+| CI | GitHub Actions on `ubuntu-latest` with Node LTS: tests and the offline eval, no secrets |
+
+No dependencies is a choice. There is nothing to install and no supply-chain surface, and every line that touches a customer message is in this repo.
+
 ## Why
 
 A sales bot is useful only if the owner can trust it with real customers. In practice
