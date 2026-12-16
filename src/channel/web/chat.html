@@ -86,16 +86,16 @@
 </div>
 <script>
 (() => {
-  const KEY = "lume-chat-id";
+  const STORAGE_KEY = "lume-chat-id";
   const $ = (id) => document.getElementById(id);
   const log = $("log"), typing = $("typing"), chips = $("chips"), input = $("input"), send = $("send");
   const store = {
-    get() { try { return localStorage.getItem(KEY); } catch { return null; } },
-    set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} },
+    get() { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } },
+    set(v) { try { v ? localStorage.setItem(STORAGE_KEY, v) : localStorage.removeItem(STORAGE_KEY); } catch {} },
   };
   let conversationId = store.get();
   let seq = 0;
-  const opener = "Oi! Quero saber dos vídeos para o meu negócio.";
+  const OPENER_TEXT = "Oi! Quero saber dos vídeos para o meu negócio.";
   let busy = false;
   const shown = new Set();
 
@@ -222,17 +222,17 @@
         signal: ctrl.signal,
         cache: "no-store",
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || res.status);
-      if (data.status === "duplicate") { poll(); return; } // first try is still running or done: the poll brings it
-      for (const m of data.messages) add(m);
+      const answer = await res.json();
+      if (!res.ok) throw new Error(answer.error || res.status);
+      if (answer.status === "duplicate") { poll(); return; } // first try is still running or done: the poll brings it
+      for (const m of answer.messages) add(m);
       if (turn === t) {
         // the customer's own bubble has a seq on the server too. Mark everything up to seq as shown.
-        seq = Math.max(seq, data.seq || 0);
+        seq = Math.max(seq, answer.seq || 0);
         for (let i = 1; i <= seq; i++) shown.add(i);
       }
-      if (data.status === "owner_active" && !document.querySelector(".note.team")) note("Uma pessoa da equipe está nesta conversa.", "team");
-      if (endTurn(t, data.quickReplies)) input.focus();
+      if (answer.status === "owner_active" && !document.querySelector(".note.team")) note("Uma pessoa da equipe está nesta conversa.", "team");
+      if (endTurn(t, answer.quickReplies)) input.focus();
     } catch (e) {
       if (turn !== t) return; // the poll already showed the reply
       await poll();
@@ -268,9 +268,11 @@
     try {
       const res = await fetch("/api/chat?conversationId=" + encodeURIComponent(conversationId) + "&after=" + seq, { cache: "no-store" });
       if (!res.ok) return;
-      const data = await res.json();
-      apply(data.messages, data.quickReplies);
-    } catch {} finally {
+      const update = await res.json();
+      apply(update.messages, update.quickReplies);
+    } catch {
+      // a failed poll is retried on the next tick
+    } finally {
       polling = false;
       // a turn that the server never finished (or that a reload interrupted) does not keep the dots forever
       if (turn && Date.now() - turn.startedAt > WAIT_CAP_MS) {
@@ -286,13 +288,13 @@
     try {
       const res = await fetch("/api/chat?conversationId=" + encodeURIComponent(conversationId) + "&after=0", { cache: "no-store" });
       if (!res.ok) { conversationId = null; store.set(null); return; }
-      const data = await res.json();
-      if (!data.messages.length) return;
+      const saved = await res.json();
+      if (!saved.messages.length) return;
       input.value = "";
-      for (const m of data.messages) add(m);
-      setChips(data.quickReplies);
+      for (const m of saved.messages) add(m);
+      setChips(saved.quickReplies);
       // reloaded in the middle of a turn: show the dots until the reply comes
-      const last = data.messages[data.messages.length - 1];
+      const last = saved.messages[saved.messages.length - 1];
       if (last.role === "customer" && Date.now() - Date.parse(last.at) < WAIT_CAP_MS) {
         turn = { clientMessageId: last.id || null, customerSeq: last.seq, startedAt: Date.parse(last.at), note: null };
         setWaiting(true);
@@ -321,7 +323,7 @@
     if (turn) { turn = null; setBusy(false); }
     for (const el of [...log.children]) if (el !== typing && el.id !== "hint") el.remove();
     setChips([]);
-    input.value = opener; autosize(); input.focus();
+    input.value = OPENER_TEXT; autosize(); input.focus();
   });
 
   // The fake provider must never pass for a real model: the banner says so.

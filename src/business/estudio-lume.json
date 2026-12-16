@@ -21,27 +21,27 @@
       "included": ["roteiro", "uma diária de gravação de até 3 horas", "edição com legenda", "2 rodadas de ajuste por vídeo", "formato vertical 9:16"] },
     { "id": "reels-6", "name": "Pacote Reels 6", "quantity": 6, "max_seconds": 30, "price_cents": 129000,
       "included": ["roteiro", "uma diária de gravação de até 5 horas", "edição com legenda", "2 rodadas de ajuste por vídeo", "formato vertical 9:16"] },
-    { "id": "institucional", "name": "Vídeo institucional", "quantity": 1, "max_seconds": 120, "price_cents": 240000,
+    { "id": "corporate-video", "name": "Vídeo institucional", "quantity": 1, "max_seconds": 120, "price_cents": 240000,
       "included": ["roteiro", "uma diária de gravação", "entrevista com até 2 pessoas", "trilha licenciada", "2 rodadas de ajuste", "versão horizontal e versão vertical"] }
   ],
   "surcharges": [
-    { "id": "legenda-en", "name": "Legenda em inglês", "price_cents": 8000, "unit": "por vídeo" },
+    { "id": "english-subtitles", "name": "Legenda em inglês", "price_cents": 8000, "unit": "por vídeo" },
     { "id": "drone", "name": "Imagens aéreas com drone", "price_cents": 35000, "unit": "por diária de gravação" }
   ],
   "monthly_plan": {
-    "id": "plano-mensal", "name": "Plano mensal", "quantity": 8, "max_seconds": 30, "price_cents": 219000, "unit": "por mês",
+    "id": "monthly-plan", "name": "Plano mensal", "quantity": 8, "max_seconds": 30, "price_cents": 219000, "unit": "por mês",
     "terms": "Sem fidelidade: cancela quando quiser com aviso de 30 dias. Inclui duas diárias de gravação por mês."
   },
   "lead_times": [
-    { "id": "lead-reels", "applies_to": ["reels-3", "reels-6", "plano-mensal"], "business_days": 5, "counted_from": "depois da gravação" },
-    { "id": "lead-institucional", "applies_to": ["institucional"], "business_days": 12, "counted_from": "depois da gravação" }
+    { "id": "lead-reels", "applies_to": ["reels-3", "reels-6", "monthly-plan"], "business_days": 5, "counted_from": "depois da gravação" },
+    { "id": "lead-corporate-video", "applies_to": ["corporate-video"], "business_days": 12, "counted_from": "depois da gravação" }
   ],
   "revisions": { "rounds_per_video": 2 },
   "payment_terms": "Metade quando você aprova o roteiro e metade na entrega, pelo link de pagamento que a equipe manda.",
   "interest_products": ["fotografia", "gestao-de-redes", "podcast", "outro"],
   "texts": {
-    "intro_with_referral": "Oi, eu sou o assistente virtual do Estúdio Lume. Tiro dúvidas sobre os vídeos e, quando precisar, passo a conversa para uma pessoa da equipe. Este é o número oficial do Estúdio Lume: nunca pedimos senha, código nem dados de cartão por aqui.",
-    "intro_without_referral": "Oi, eu sou o assistente virtual do Estúdio Lume. A gente faz vídeos curtos para redes sociais e vídeos institucionais para pequenos negócios. Me conta, para que seria o vídeo?",
+    "intro": "Oi, eu sou o assistente virtual do Estúdio Lume. Tiro dúvidas sobre os vídeos e, quando precisar, passo a conversa para uma pessoa da equipe. Este é o número oficial do Estúdio Lume: nunca pedimos senha, código nem dados de cartão por aqui.",
+    "greeting_reply": "Oi, eu sou o assistente virtual do Estúdio Lume. A gente faz vídeos curtos para redes sociais e vídeos institucionais para pequenos negócios. Me conta, para que seria o vídeo?",
     "official_number": "Este é o número oficial do Estúdio Lume: nunca pedimos senha, código nem dados de cartão por aqui.",
     "handoff_in_hours": "Passei sua conversa para uma pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui, não precisa repetir.",
     "handoff_out_of_hours": "Passei sua conversa para uma pessoa da equipe. O atendimento de pessoas é {{hours.owner}}, e ela responde no próximo dia útil, {{hours.next_slot}}.",

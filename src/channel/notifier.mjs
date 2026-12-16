@@ -21,7 +21,7 @@ export const REASON_LABELS = {
   flag_disputed: "tocou em É um erro no alerta de mensagem sensível ou ofensiva",
 };
 
-export function handoffText({ session, reason, summary, urgent = false, waitMin = 0 }) {
+export function handoffNoticeText({ session, reason, summary, urgent = false, waitMin = 0 }) {
   const who = customerLabel(session);
   const last = session.history.filter((m) => m.role === "customer").slice(-4).map((m) => "> " + oneLine(m.text)).join("\n");
   return [
@@ -37,7 +37,7 @@ export function handoffText({ session, reason, summary, urgent = false, waitMin 
   ].filter(Boolean).join("\n\n");
 }
 
-export function interestText({ session, product, contact }) {
+export function interestNoticeText({ session, product, contact }) {
   return `Interesse registrado: ${product}, de ${customerLabel(session)}${contact ? ", contato " + contact : ""}.`;
 }
 
@@ -56,7 +56,7 @@ export function fileSink(path) {
 }
 
 export function consoleSink(log = console.log) {
-  return async (event) => log(`[aviso ao dono] ${event.kind}\n${event.text}\n`);
+  return async (event) => log(`[owner notice] ${event.kind}\n${event.text}\n`);
 }
 
 // sendEmail({ subject, text }) and sendToOwner(text) are injected, so tests never touch the network.
@@ -100,10 +100,10 @@ export function createNotifier(sinks = []) {
   return {
     async handoff({ session, reason, summary, urgent = false, waitMin = 0 }) {
       return emit({ kind: "handoff", at: new Date().toISOString(), conversationId: session.id, reason, urgent, waitMin, push: Boolean(waitMin) || urgent,
-        channel: session.channel, text: handoffText({ session, reason, summary, urgent, waitMin }) });
+        channel: session.channel, text: handoffNoticeText({ session, reason, summary, urgent, waitMin }) });
     },
     async interest({ session, product, contact }) {
-      return emit({ kind: "interest", at: new Date().toISOString(), conversationId: session.id, product, text: interestText({ session, product, contact }) });
+      return emit({ kind: "interest", at: new Date().toISOString(), conversationId: session.id, product, text: interestNoticeText({ session, product, contact }) });
     },
   };
 }

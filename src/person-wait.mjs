@@ -9,7 +9,7 @@
 //   5. The customer still wants only a person: the bot says a person may get in touch in the next hours, and the
 //      conversation goes to the owner (an ordinary handoff, notified once).
 //
-// pw (person wait), kept in the brain state and mirrored by the channel in the session:
+// The wait state, kept in the brain state (personWait) and mirrored by the channel in the session:
 //   null                                  nothing asked yet (or the owner gave the chat back)
 //   { status: "waiting", at, deadline }   push sent, waiting for the owner
 //   { status: "taken", ..., takenAt }     the owner wrote inside the wait (the channel sets it)
@@ -20,21 +20,21 @@ export const PERSON_WAIT_MS = 5 * 60 * 1000;
 export const PERSON_WAIT_STATUSES = ["waiting", "taken", "unavailable", "handed"];
 
 const iso = (d) => (d instanceof Date ? d : new Date(d)).toISOString();
-const valid = (pw) => pw && typeof pw === "object" && PERSON_WAIT_STATUSES.includes(pw.status);
+const isValidWait = (wait) => wait && typeof wait === "object" && PERSON_WAIT_STATUSES.includes(wait.status);
 
 /**
  * The customer asked for a person (button, typed ask, or the model's asked_for_person).
- * @returns {{ step: "start_wait"|"still_waiting"|"only_person", pw: object }}
+ * @returns {{ step: "start_wait"|"still_waiting"|"only_person", wait: object }}
  *   start_wait     push to the owner, the person_checking text, a handoff with wait_ms
  *   still_waiting  asked again inside the wait: no new push, the person_still_checking text
  *   only_person    the wait already ran out (or was handed): the person_only text and an ordinary handoff
  */
-export function personAsk(pw, { now, waitMs = PERSON_WAIT_MS }) {
+export function personAsk(wait, { now, waitMs = PERSON_WAIT_MS }) {
   const at = iso(now);
-  const cur = valid(pw) ? pw : null;
-  if (cur?.status === "waiting" && Date.parse(cur.deadline) > Date.parse(at)) return { step: "still_waiting", pw: cur };
-  if (cur && ["waiting", "unavailable", "handed"].includes(cur.status)) return { step: "only_person", pw: { status: "handed", at } };
-  return { step: "start_wait", pw: { status: "waiting", at, deadline: iso(Date.parse(at) + waitMs) } };
+  const current = isValidWait(wait) ? wait : null;
+  if (current?.status === "waiting" && Date.parse(current.deadline) > Date.parse(at)) return { step: "still_waiting", wait: current };
+  if (current && ["waiting", "unavailable", "handed"].includes(current.status)) return { step: "only_person", wait: { status: "handed", at } };
+  return { step: "start_wait", wait: { status: "waiting", at, deadline: iso(Date.parse(at) + waitMs) } };
 }
 
 /**
@@ -44,15 +44,15 @@ export function personAsk(pw, { now, waitMs = PERSON_WAIT_MS }) {
  *   expired  deadline passed and the owner did not act: the bot says it could not reach anyone and goes on
  */
 export function personWaitDue(session, now) {
-  const pw = session?.personWait;
-  if (!valid(pw) || pw.status !== "waiting") return "none";
-  if (session.mode === "owner" || (session.ownerEpoch || 0) !== (pw.epoch || 0)) return "taken";
-  return Date.parse(iso(now)) >= Date.parse(pw.deadline) ? "expired" : "pending";
+  const wait = session?.personWait;
+  if (!isValidWait(wait) || wait.status !== "waiting") return "none";
+  if (session.mode === "owner" || (session.ownerEpoch || 0) !== (wait.epoch || 0)) return "taken";
+  return Date.parse(iso(now)) >= Date.parse(wait.deadline) ? "expired" : "pending";
 }
 
 /** Brain side, when the channel reports the wait ran out. Null when there was no wait running. */
-export function personWaitExpired(pw, { now }) {
-  if (!valid(pw) || pw.status !== "waiting") return null;
+export function personWaitExpired(wait, { now }) {
+  if (!isValidWait(wait) || wait.status !== "waiting") return null;
   return { status: "unavailable", at: iso(now) };
 }
 
@@ -61,7 +61,7 @@ export function personWaitExpired(pw, { now }) {
  * A wait or a hand-over that was running ends: the next ask starts a new wait. "unavailable" stays, because that is
  * the channel clearing the handoff after the timeout, not the owner.
  */
-export function personWaitAfterRelease(pw) {
-  if (!valid(pw)) return null;
-  return pw.status === "unavailable" ? pw : null;
+export function personWaitAfterRelease(wait) {
+  if (!isValidWait(wait)) return null;
+  return wait.status === "unavailable" ? wait : null;
 }

@@ -15,29 +15,31 @@ import { fileURLToPath } from "node:url";
 import { createBrain } from "../src/brain/index.mjs";
 import { buildPack } from "../src/brain/pack.mjs";
 import { createProvider } from "../src/brain/providers/index.mjs";
+import { PERSON_WAIT_MS } from "../src/person-wait.mjs";
 import { checkTurn, checkScenario } from "./checks.mjs";
 import { scriptedCustomer, llmCustomer } from "./customer.mjs";
 import { judgeConversation, CRITERIA } from "./judge.mjs";
 import { renderReport } from "./report.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-export const PERSON_WAIT_MS = 5 * 60_000;
 
 export function parseArgs(argv) {
-  const o = { bot: "fake", customer: "scripted", customerModel: null, judge: "none", only: null, out: join(HERE, "out"), maxTurns: 6 };
+  const opts = { bot: "fake", customer: "scripted", customerModel: null, judge: "none", only: null, out: join(HERE, "out"), maxTurns: 6 };
   for (let i = 0; i < argv.length; i++) {
-    const [k, v] = [argv[i].replace(/^--/, ""), argv[i + 1]];
-    if (k === "bot") o.bot = v;
-    else if (k === "customer") o.customer = v;
-    else if (k === "customer-model") o.customerModel = v;
-    else if (k === "judge") o.judge = v;
-    else if (k === "only") o.only = v.split(",");
-    else if (k === "out") o.out = resolve(v);
-    else if (k === "max-turns") o.maxTurns = Number(v);
-    else throw new Error(`unknown flag --${k}`);
+    const [flag, value] = [argv[i].replace(/^--/, ""), argv[i + 1]];
+    if (value === undefined) throw new Error(`--${flag} needs a value`);
+    if (flag === "bot") opts.bot = value;
+    else if (flag === "customer") opts.customer = value;
+    else if (flag === "customer-model") opts.customerModel = value;
+    else if (flag === "judge") opts.judge = value;
+    else if (flag === "only") opts.only = value.split(",");
+    else if (flag === "out") opts.out = resolve(value);
+    else if (flag === "max-turns") opts.maxTurns = Number(value);
+    else throw new Error(`unknown flag --${flag}`);
     i++;
   }
-  return o;
+  if (!Number.isInteger(opts.maxTurns) || opts.maxTurns < 1) throw new Error(`--max-turns must be a positive integer, got "${opts.maxTurns}"`);
+  return opts;
 }
 
 // Counts model calls, so a scenario can assert that a path never reached the model.
@@ -49,7 +51,7 @@ function counting(provider) {
 export async function runScenario(scenario, { provider, pack, customer, maxTurns = 6 }) {
   const model = counting(provider);
   const brain = createBrain({ provider: model, pack, clock: () => new Date(scenario.now), personWaitMs: PERSON_WAIT_MS });
-  const id = `web:00000000-0000-4000-8000-${String(Math.abs(hash(scenario.id))).padStart(12, "0").slice(-12)}`;
+  const id = `web:00000000-0000-4000-8000-${String(Math.abs(stableHash(scenario.id))).padStart(12, "0").slice(-12)}`;
   let state = null;
   let summary = null;
   let handoff;
@@ -72,7 +74,7 @@ export async function runScenario(scenario, { provider, pack, customer, maxTurns
   return { id: scenario.id, title: scenario.title, knownLimit: scenario.knownLimit ?? null, turns, failures, pass: failures.length === 0 };
 }
 
-function hash(s) { let h = 0; for (const c of s) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
+function stableHash(text) { let h = 0; for (const c of text) h = (h * 31 + c.charCodeAt(0)) | 0; return h; }
 
 function summarize(results, opts, judged) {
   const allTurns = results.flatMap((r) => r.turns);
@@ -110,16 +112,16 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
 
   const results = [];
   const judged = [];
-  for (const sc of scenarios) {
-    const customer = customerModel ? llmCustomer(sc, customerModel, { maxTurns: opts.maxTurns }) : scriptedCustomer(sc);
-    const r = await runScenario(sc, { provider: bot, pack, customer, maxTurns: opts.maxTurns });
+  for (const scenario of scenarios) {
+    const customer = customerModel ? llmCustomer(scenario, customerModel, { maxTurns: opts.maxTurns }) : scriptedCustomer(scenario);
+    const r = await runScenario(scenario, { provider: bot, pack, customer, maxTurns: opts.maxTurns });
     if (judge) {
-      try { r.judgement = await judgeConversation(judge, { scenario: sc, turns: r.turns, pack }); judged.push(r.judgement); }
+      try { r.judgement = await judgeConversation(judge, { scenario, turns: r.turns, pack }); judged.push(r.judgement); }
       catch (err) { r.judgeError = String(err.message ?? err); }
     }
     results.push(r);
     const label = r.knownLimit ? (r.pass ? "LIMIT FIXED?" : "KNOWN LIMIT") : r.pass ? "PASS" : "FAIL";
-    process.stdout.write(`${label.padEnd(12)}${sc.id.padEnd(24)} turns=${r.turns.length} model_calls=${r.turns.reduce((n, t) => n + t.modelCalls, 0)}${r.failures.length ? "  " + r.failures.map((f) => f.code).join(",") : ""}\n`);
+    process.stdout.write(`${label.padEnd(12)}${scenario.id.padEnd(24)} turns=${r.turns.length} model_calls=${r.turns.reduce((n, t) => n + t.modelCalls, 0)}${r.failures.length ? "  " + r.failures.map((f) => f.code).join(",") : ""}\n`);
   }
   const summary = summarize(results, { botName: bot.name, customerName: customerModel ? `llm:${customerModel.name}` : "scripted", judgeName: judge?.name ?? "none" }, judged);
   mkdirSync(opts.out, { recursive: true });

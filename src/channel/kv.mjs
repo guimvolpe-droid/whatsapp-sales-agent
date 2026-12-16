@@ -7,13 +7,12 @@ import { join } from "node:path";
 export function memoryKV({ now = () => Date.now() } = {}) {
   const store = new Map();
   const alive = (key) => {
-    const rec = store.get(key);
-    if (!rec) return null;
-    if (rec.expiresAt && rec.expiresAt <= now()) { store.delete(key); return null; }
-    return rec;
+    const record = store.get(key);
+    if (!record) return null;
+    if (record.expiresAt && record.expiresAt <= now()) { store.delete(key); return null; }
+    return record;
   };
   return {
-    _store: store,
     async get(key) { return alive(key)?.value ?? null; },
     async put(key, value, opts = {}) {
       const expiresAt = opts.expirationTtl ? now() + opts.expirationTtl * 1000 : null;
@@ -28,25 +27,30 @@ export function memoryKV({ now = () => Date.now() } = {}) {
 }
 
 // One JSON file per key under `dir`. Survives a dev server restart so the demo keeps its conversations.
+// Deleting a file that is already gone is fine. Any other error surfaces.
+function unlinkIfExists(path) {
+  try { unlinkSync(path); } catch (err) { if (err.code !== "ENOENT") throw err; }
+}
+
 export function fileKV(dir, { now = () => Date.now() } = {}) {
   mkdirSync(dir, { recursive: true });
   const file = (key) => join(dir, encodeURIComponent(key) + ".json");
   const read = (key) => {
-    const f = file(key);
-    if (!existsSync(f)) return null;
-    const rec = JSON.parse(readFileSync(f, "utf8"));
-    if (rec.expiresAt && rec.expiresAt <= now()) { try { unlinkSync(f); } catch {} return null; }
-    return rec;
+    const path = file(key);
+    if (!existsSync(path)) return null;
+    const record = JSON.parse(readFileSync(path, "utf8"));
+    if (record.expiresAt && record.expiresAt <= now()) { unlinkIfExists(path); return null; }
+    return record;
   };
   return {
     async get(key) { return read(key)?.value ?? null; },
     async put(key, value, opts = {}) {
       const expiresAt = opts.expirationTtl ? now() + opts.expirationTtl * 1000 : null;
-      const tmp = file(key) + ".tmp";
-      writeFileSync(tmp, JSON.stringify({ value: String(value), expiresAt }));
-      renameSync(tmp, file(key));
+      const partialFile = file(key) + ".tmp";
+      writeFileSync(partialFile, JSON.stringify({ value: String(value), expiresAt }));
+      renameSync(partialFile, file(key)); // atomic on the same file system: a reader never sees half a JSON
     },
-    async delete(key) { try { unlinkSync(file(key)); } catch {} },
+    async delete(key) { unlinkIfExists(file(key)); },
     async list({ prefix = "" } = {}) {
       const keys = readdirSync(dir)
         .filter((f) => f.endsWith(".json"))

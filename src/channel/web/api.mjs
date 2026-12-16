@@ -5,7 +5,10 @@ import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver } fro
 import { REASON_LABELS } from "../notifier.mjs";
 
 const MAX_TEXT = 2000;
+const MAX_CLIENT_ID_CHARS = 80;
+const MAX_BUTTON_ID_CHARS = 60;
 const WEB_ID = /^web:[0-9a-f-]{36}$/;
+const OWNER_CONVERSATION_ID = /^(web:[0-9a-f-]{36}|wa:\d{6,15})$/;
 
 export function createWebApi(deps) {
   const ownerOk = (req) => !deps.ownerToken || safeEqual(req.headers.get("x-owner-token") ?? "", deps.ownerToken);
@@ -26,10 +29,10 @@ export function createWebApi(deps) {
         const out = await handleCustomerMessage(deps, {
             conversationId,
             channel: "web",
-            messageId: typeof body.clientMessageId === "string" ? body.clientMessageId.slice(0, 80) : null,
+            messageId: typeof body.clientMessageId === "string" ? body.clientMessageId.slice(0, MAX_CLIENT_ID_CHARS) : null,
             text,
             kind: typeof body.buttonId === "string" && body.buttonId ? "button" : "text",
-            buttonId: typeof body.buttonId === "string" && body.buttonId ? body.buttonId.slice(0, 60) : null,
+            buttonId: typeof body.buttonId === "string" && body.buttonId ? body.buttonId.slice(0, MAX_BUTTON_ID_CHARS) : null,
           });
         const s = out.session;
         return json({
@@ -45,7 +48,8 @@ export function createWebApi(deps) {
       if (path === "/api/chat" && req.method === "GET") {
         const id = url.searchParams.get("conversationId") || "";
         if (!WEB_ID.test(id)) return json({ error: "bad_conversation_id" }, 400);
-        const after = Number(url.searchParams.get("after") || 0);
+        const afterParam = Number(url.searchParams.get("after") || 0);
+        const after = Number.isFinite(afterParam) ? afterParam : 0;
         const s = await deps.store.get(id);
         if (!s) return json({ conversationId: id, messages: [], mode: null, seq: 0, quickReplies: [] });
         return json({ conversationId: id, messages: customerView(s).filter((m) => m.seq > after), mode: s.mode, seq: s.seq, quickReplies: s.quickReplies || [] });
@@ -71,17 +75,19 @@ export function createWebApi(deps) {
           const body = await readJson(req);
           const id = body.conversationId;
           if (typeof id !== "string" || !id) return json({ error: "missing_conversation_id" }, 400);
+          if (!OWNER_CONVERSATION_ID.test(id)) return json({ error: "bad_conversation_id" }, 400);
           if (path === "/api/owner/reply") {
             const text = typeof body.text === "string" ? body.text.trim() : "";
             if (!text) return json({ error: "empty_text" }, 400);
-            const out = await handleOwnerMessage(deps, { conversationId: id, channel: "web", text, messageId: typeof body.messageId === "string" ? body.messageId.slice(0, 80) : null });
+            if (text.length > MAX_TEXT) return json({ error: "text_too_long", max: MAX_TEXT }, 413);
+            const out = await handleOwnerMessage(deps, { conversationId: id, channel: "web", text, messageId: typeof body.messageId === "string" ? body.messageId.slice(0, MAX_CLIENT_ID_CHARS) : null });
             // On WhatsApp the owner's Business app delivers the message itself. From the panel,
             // deliverOwnerMessage (if given) sends it on the real channel.
             if (out.status !== "duplicate" && deps.deliverOwnerMessage && out.session?.channel === "whatsapp") await deps.deliverOwnerMessage(out.session, text);
             return json({ status: out.status, mode: out.session?.mode });
           }
-          if (path === "/api/owner/takeover") return json(pick(await takeOver(deps, id)));
-          if (path === "/api/owner/release") return json(pick(await releaseToBot(deps, id)));
+          if (path === "/api/owner/takeover") return json(statusAndMode(await takeOver(deps, id)));
+          if (path === "/api/owner/release") return json(statusAndMode(await releaseToBot(deps, id)));
         }
       }
       return json({ error: "not_found" }, 404);
@@ -113,7 +119,7 @@ export function label(s) {
 
 const withLabel = (h) => (h ? { ...h, reasonLabel: REASON_LABELS[h.reason] || h.reason } : h);
 
-const pick = (r) => ({ status: r.status, mode: r.session?.mode ?? null });
+const statusAndMode = (r) => ({ status: r.status, mode: r.session?.mode ?? null });
 
 async function readJson(req) {
   try { return (await req.json()) || {}; } catch { return {}; }

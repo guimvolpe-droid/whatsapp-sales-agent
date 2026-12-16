@@ -25,7 +25,7 @@ import {
   isLifeRisk, isOptOut, isBareGreeting, maskSensitive, renderMarkers, styleFix, checkReplies, promisesHandoff,
   isScamQuestion, isConcessionAsk, isDiscountAsk, isPaymentMethodAsk, isPaidClaim, isAngry, isPersonAsk, PERSON_WORD,
   claimsHandoffDone, dropHandoffClaims, amountsMatchTable, customerAmounts, SOFT_SENTENCE_CODES, dropSoftSentences,
-  dropHelpOffers, dropTeamTalk, dropHandoffOffers, norm, LIMITS,
+  dropHelpOffers, dropTeamTalk, dropHandoffOffers, normalizeText, LIMITS,
 } from "./guardrails.mjs";
 
 export const TOOL_NAMES = Object.freeze(["lookup_offer", "handoff_to_human", "register_interest", "opt_out", "off_topic"]);
@@ -33,7 +33,9 @@ export const MAX_STEPS = 4; // model calls per turn: lookups plus one corrective
 const HISTORY_WINDOW = 20;
 export const TURN_DEADLINE_MS = 40000; // under the dev server's 45 s channel timeout (BRAIN_TIMEOUT_MS)
 const MIN_CALL_MS = 4000;
-const SUMMARY_MAX = 600;
+const SUMMARY_MAX = 600; // handoff summaries and interest notes
+const ROLLING_SUMMARY_MAX = 800;
+const MEMORY_VALUE_MAX = 200;
 
 let defaultPackPromise = null;
 function defaultPack() {
@@ -68,7 +70,7 @@ export function parseModelOutput(raw) {
   return JSON.parse(s);
 }
 
-function fill(text, pack, now) {
+function fillHoursMarkers(text, pack, now) {
   const slot = nextSlot(now, pack.hours);
   return text
     .replaceAll("{{hours.owner}}", pack.hours.label)
@@ -87,12 +89,12 @@ export function handoffText(reason, pack, now, { repeat = false, textId = null }
   const t = pack.texts;
   const inHours = isOwnerHours(now, pack.hours);
   if (repeat) {
-    return inHours ? "Já passei sua conversa para a pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui." : fill(t.handoff_already_passed, pack, now);
+    return inHours ? "Já passei sua conversa para a pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui." : fillHoursMarkers(t.handoff_already_passed, pack, now);
   }
   const specific = textId === "generic" ? null : textId ? t[textId] : t[TEXT_OF_REASON[reason]];
   if (!specific) {
     if (inHours) return t.handoff_in_hours;
-    let out = fill(t.handoff_out_of_hours, pack, now);
+    let out = fillHoursMarkers(t.handoff_out_of_hours, pack, now);
     if (nextSlot(now, pack.hours)?.when === "today") out = out.replace("no próximo dia útil, ", "");
     return out;
   }
@@ -104,12 +106,12 @@ export function handoffText(reason, pack, now, { repeat = false, textId = null }
 // means the chat was already passed (its reason, or "generic"), and an owner message found first means the person
 // took it ("ended").
 export function inferHandoffFromHistory(history, pack) {
-  const head = (t) => (t ?? "").split(/(?<=[.?!])\s+/)[0];
+  const firstSentence = (t) => (t ?? "").split(/(?<=[.?!])\s+/)[0];
   for (const h of [...history].reverse()) {
     if (h.role === "owner") return "ended";
     if (h.role !== "bot" || typeof h.text !== "string") continue;
     for (const [reason, id] of Object.entries(TEXT_OF_REASON)) {
-      if (pack.texts[id] && h.text.includes(head(pack.texts[id]))) return reason;
+      if (pack.texts[id] && h.text.includes(firstSentence(pack.texts[id]))) return reason;
     }
     if (/\b(Passei|Já passei) sua conversa para (uma|a) pessoa da equipe\b/.test(h.text)) return "generic";
   }
@@ -128,7 +130,7 @@ function cleanSummary(s) {
 
 // "faz o reels 3 por 500?": a price the table does not have, offered by the customer.
 function asksOtherPrice(text, pack) {
-  const t = norm(text);
+  const t = normalizeText(text);
   if (!/\b(faz|fecha|deixa|sai|faria|fecharia|consegue|aceita|pode ser|topa)\b[^.?!]{0,30}\bpor\b/.test(t)) return false;
   return customerAmounts(text).some((c) => !pack.allowedMoneyCents.includes(c));
 }
@@ -205,14 +207,14 @@ function flagDisputeWhy(history, pack, state) {
 // the fixed texts after the first one (the intro, when a warning comes before it). The first fixed text and the
 // handoff texts always stay.
 function fitTurn(pre, model, tail) {
-  const p = [...pre];
-  const m = [...model];
-  const all = () => [...p, ...m, ...tail];
+  const fixed = [...pre];
+  const fromModel = [...model];
+  const all = () => [...fixed, ...fromModel, ...tail];
   const tooMany = () => all().length > LIMITS.maxReplies;
   const tooLong = () => all().reduce((n, r) => n + r.length, 0) > LIMITS.maxTotal;
-  while (tooMany() && m.length >= 2 && `${m.at(-2)} ${m.at(-1)}`.length <= LIMITS.maxChars) m.splice(-2, 2, `${m.at(-2)} ${m.at(-1)}`);
-  while ((tooMany() || tooLong()) && m.length) m.pop();
-  while ((tooMany() || tooLong()) && p.length > 1) p.pop();
+  while (tooMany() && fromModel.length >= 2 && `${fromModel.at(-2)} ${fromModel.at(-1)}`.length <= LIMITS.maxChars) fromModel.splice(-2, 2, `${fromModel.at(-2)} ${fromModel.at(-1)}`);
+  while ((tooMany() || tooLong()) && fromModel.length) fromModel.pop();
+  while ((tooMany() || tooLong()) && fixed.length > 1) fixed.pop();
   return all();
 }
 
@@ -224,7 +226,7 @@ export function stripGreeting(text) {
 }
 
 // Sentences the code already sends this turn (intro, handoff) are not repeated by the model.
-const words = (s) => norm(s).split(" ").filter(Boolean);
+const words = (s) => normalizeText(s).split(" ").filter(Boolean);
 export function dropRepeatedSentences(replies, fixed) {
   const known = new Set(fixed.flatMap(words));
   if (!known.size) return replies;
@@ -242,15 +244,14 @@ function withDeadline(promise, ms) {
 
 // personWaitMs > 0 turns an ask for a person into a notice to the owner and a wait of that many ms
 // (person-wait.mjs). 0 keeps the simple behavior: the ask is a handoff at once.
-export function createBrain({ provider, pack = null, clock = () => new Date(), historyWindow = HISTORY_WINDOW, turnDeadlineMs = TURN_DEADLINE_MS, personWaitMs = 0, debug = false } = {}) {
+export function createBrain({ provider, pack: injectedPack = null, clock = () => new Date(), historyWindow = HISTORY_WINDOW, turnDeadlineMs = TURN_DEADLINE_MS, personWaitMs = 0, debug = false } = {}) {
   if (!provider || typeof provider.complete !== "function") throw new Error("createBrain: provider.complete is required");
-  let packP = pack ? Promise.resolve(pack) : null;
-  const getPack = () => (packP ??= defaultPack());
+  let packPromise = injectedPack ? Promise.resolve(injectedPack) : null;
+  const getPack = () => (packPromise ??= defaultPack());
 
   async function reply(input) {
     const t0 = Date.now();
-    const p = await getPack();
-    const buttons = BUTTONS;
+    const pack = await getPack();
     const now = clock();
     const state = normalizeState(input.state);
     const history = Array.isArray(input.history) ? input.history : [];
@@ -261,13 +262,13 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
 
     // The channel's view of the handoff wins when given. null = none (also after the owner gave the chat back).
     if (input.handoff === null) {
-      const before = state.handoff.active || state.handoff.count > 0 || Boolean(inferHandoffFromHistory(history, p));
+      const before = state.handoff.active || state.handoff.count > 0 || Boolean(inferHandoffFromHistory(history, pack));
       state.handoff = { ...state.handoff, active: false, ended: before || Boolean(state.handoff.ended) };
       state.personWait = personWaitAfterRelease(state.personWait);
     } else if (input.handoff && typeof input.handoff === "object") {
       if (!state.handoff.active) state.handoff = { ...state.handoff, active: true, reason: input.handoff.reason ?? state.handoff.reason, at: input.handoff.at ?? null };
     } else {
-      const inferred = inferHandoffFromHistory(history, p);
+      const inferred = inferHandoffFromHistory(history, pack);
       if (inferred === "ended") state.handoff = { ...state.handoff, active: false, ended: true };
       else if (inferred && !state.handoff.active) state.handoff = { ...state.handoff, active: true, reason: inferred, at: null, inferred: true };
     }
@@ -279,51 +280,51 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
       if (message.kind === "button" && message.buttonId) seen.add(message.buttonId);
       state.seen = [...seen];
       meta.ms = Date.now() - t0;
-      const quick_replies = quickReplies ?? (withButtons && replies.length ? pickQuickReplies(state, { buttons }) : []);
-      return { replies, actions, quick_replies, summary, state, meta };
+      const offered = quickReplies ?? (withButtons && replies.length ? pickQuickReplies(state) : []);
+      return { replies, actions, quick_replies: offered, summary, state, meta };
     };
 
     if (state.optedOut) state.optedOut = false; // the customer wrote again
 
     // The channel may have shown the intro already (prelude): then it does not go again.
     const botSoFar = history.filter((h) => h.role === "bot");
-    const introSent = botSoFar.length > 0 && botSoFar.every((h) => h.text === p.texts.intro_with_referral);
+    const introSent = botSoFar.length > 0 && botSoFar.every((h) => h.text === pack.texts.intro);
     const firstReply = introSent || (typeof input.isNewConversation === "boolean"
       ? input.isNewConversation && !state.introduced
       : !state.introduced && !history.some((h) => h.role === "bot"));
     // Right after the alert, typing the button title counts as the tap.
     const lastBot = [...history].reverse().find((h) => h.role === "bot");
-    if (message.kind !== "button" && lastBot?.text === p.texts.flag_alert && isTypedDispute(message.text)) Object.assign(message, { kind: "button", buttonId: FLAG_DISPUTE_BUTTON.id });
-    const button = message.kind === "button" ? buttons[message.buttonId] ?? null : null;
+    if (message.kind !== "button" && lastBot?.text === pack.texts.flag_alert && isTypedDispute(message.text)) Object.assign(message, { kind: "button", buttonId: FLAG_DISPUTE_BUTTON.id });
+    const button = message.kind === "button" ? BUTTONS[message.buttonId] ?? null : null;
     const rawText = button?.ask ?? (typeof message.text === "string" ? message.text : "");
     const { text, found: sensitive } = maskSensitive(rawText);
     meta.maskedText = sensitive ? text : null;
 
     const personText = (t) => t.replaceAll("{{person.wait_min}}", String(Math.round(personWaitMs / 60000)));
     // Raise a handoff. A repeat for the same reason gets the short "já passei" text and no new notice.
-    const pushHandoff = (reason, hSummary, { textId = null } = {}) => {
+    const pushHandoff = (reason, handoffSummary, { textId = null } = {}) => {
       const handed = state.personWait?.status === "handed" && state.handoff.active;
       if (reason === "asked_for_person" && personWaitMs > 0 && !handed && (!state.handoff.active || state.handoff.reason === "asked_for_person")) {
         const ask = personAsk(state.personWait, { now, waitMs: personWaitMs });
         meta.personWait = ask.step;
-        if (ask.step === "still_waiting") return personText(p.texts.person_still_checking);
-        const only = ask.step === "only_person";
+        if (ask.step === "still_waiting") return personText(pack.texts.person_still_checking);
+        const onlyPerson = ask.step === "only_person";
         actions.push({ type: "handoff_to_human", reason,
-          summary: only ? `Ninguém assumiu no tempo de espera e a pessoa quer resolver só com uma pessoa. ${hSummary ?? ""}`.trim().slice(0, SUMMARY_MAX) : hSummary,
-          in_hours: isOwnerHours(now, p.hours), next_slot: nextSlot(now, p.hours)?.text ?? null, ...(only ? {} : { wait_ms: personWaitMs }) });
+          summary: onlyPerson ? `Ninguém assumiu no tempo de espera e a pessoa quer resolver só com uma pessoa. ${handoffSummary ?? ""}`.trim().slice(0, SUMMARY_MAX) : handoffSummary,
+          in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null, ...(onlyPerson ? {} : { wait_ms: personWaitMs }) });
         state.handoff = { active: true, reason, at: now.toISOString(), count: state.handoff.count + 1 };
-        state.personWait = ask.pw;
-        const onlyText = isOwnerHours(now, p.hours) ? p.texts.person_only : fill(p.texts.person_only_out_of_hours, p, now);
-        return personText(only ? onlyText : p.texts.person_checking);
+        state.personWait = ask.wait;
+        const onlyText = isOwnerHours(now, pack.hours) ? pack.texts.person_only : fillHoursMarkers(pack.texts.person_only_out_of_hours, pack, now);
+        return personText(onlyPerson ? onlyText : pack.texts.person_checking);
       }
       const repeat = state.handoff.active;
       const sameAsInferred = state.handoff.reason === "generic" && !TEXT_OF_REASON[reason];
-      if (repeat && (state.handoff.reason === reason || sameAsInferred)) return handoffText(reason, p, now, { repeat: true });
-      actions.push({ type: "handoff_to_human", reason, summary: hSummary, in_hours: isOwnerHours(now, p.hours), next_slot: nextSlot(now, p.hours)?.text ?? null });
+      if (repeat && (state.handoff.reason === reason || sameAsInferred)) return handoffText(reason, pack, now, { repeat: true });
+      actions.push({ type: "handoff_to_human", reason, summary: handoffSummary, in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null });
       state.handoff = { active: true, reason, at: now.toISOString(), count: state.handoff.count + 1 };
-      return handoffText(reason, p, now, { repeat: repeat && reason !== "legal_threat" && reason !== "ready_to_close", textId });
+      return handoffText(reason, pack, now, { repeat: repeat && reason !== "legal_threat" && reason !== "ready_to_close", textId });
     };
-    const intro = () => (firstReply && !introSent ? [p.texts.intro_with_referral] : []);
+    const intro = () => (firstReply && !introSent ? [pack.texts.intro] : []);
 
     // ------------------------------------------------ code-only paths (no model)
     if (message.kind === "unsupported" || (!text.trim() && !["text", "button"].includes(message.kind))) {
@@ -335,9 +336,9 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     if (isLifeRisk(text)) {
       meta.path = "life_risk";
       actions.push({ type: "handoff_to_human", reason: "life_risk", summary: `Mensagem com sinal de risco à vida. Texto da pessoa: "${text.slice(0, 400)}"`,
-        in_hours: isOwnerHours(now, p.hours), next_slot: nextSlot(now, p.hours)?.text ?? null, urgent: true });
+        in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null, urgent: true });
       state.handoff = { active: true, reason: "life_risk", at: now.toISOString(), count: state.handoff.count + 1 };
-      return finish([p.texts.handoff_life_risk], { withButtons: false });
+      return finish([pack.texts.handoff_life_risk], { withButtons: false });
     }
     // Sensitive data or an offensive message: the fixed alert with the single "É um erro" button. No handoff and no
     // notice until the customer taps it. Checked on the raw text: masking first would hide what it has to see.
@@ -345,36 +346,36 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     if (flag) {
       meta.path = `flag:${flag.what}`;
       state.flag = { what: flag.what, at: now.toISOString() };
-      return finish([p.texts.flag_alert], { quickReplies: [{ ...FLAG_DISPUTE_BUTTON }] });
+      return finish([pack.texts.flag_alert], { quickReplies: [{ ...FLAG_DISPUTE_BUTTON }] });
     }
     if (isOptOut(text)) {
       meta.path = "opt_out";
       state.optedOut = true;
       actions.push({ type: "opt_out" });
-      return finish([p.texts.stop_confirmation], { withButtons: false });
+      return finish([pack.texts.stop_confirmation], { withButtons: false });
     }
     if (button?.code) {
       meta.path = `button:${message.buttonId}`;
       const why = button.code === "ready_to_close" ? "A pessoa tocou no botão Quero fechar."
-        : button.code === "flag_disputed" ? flagDisputeWhy(history, p, state)
+        : button.code === "flag_disputed" ? flagDisputeWhy(history, pack, state)
         : "A pessoa tocou no botão Falar com uma pessoa.";
       return finish(fitTurn(intro(), [], [pushHandoff(button.code, codeSummary(why, state, history, ""))]));
     }
     if (firstReply && !introSent && isBareGreeting(text)) {
       meta.path = "greeting";
-      return finish([p.texts.intro_without_referral]);
+      return finish([pack.texts.greeting_reply]);
     }
 
     // ------------------------------------------------ model loop
     const pre = [];
-    if (sensitive) pre.push(p.texts.sensitive_data_warning);
+    if (sensitive) pre.push(pack.texts.sensitive_data_warning);
     pre.push(...intro());
     const maxReplies = Math.max(1, LIMITS.maxReplies - pre.length);
     const maxTotal = Math.max(200, LIMITS.maxTotal - pre.reduce((n, r) => n + r.length, 0));
-    const inHours = isOwnerHours(now, p.hours);
-    const system = systemPrompt(p);
+    const inHours = isOwnerHours(now, pack.hours);
+    const system = systemPrompt(pack);
     const messages = [{ role: "user", content: turnPrompt({
-      pack: p, now, inHours, slot: nextSlot(now, p.hours), firstReply, state, summary,
+      pack, now, inHours, slot: nextSlot(now, pack.hours), firstReply, state, summary,
       history: history.slice(-historyWindow).map((h) => ({ ...h, text: maskSensitive(String(h.text ?? "")).text })),
       message: { ...message, text }, maxReplies: firstReply ? 1 : maxReplies, maxChars: firstReply ? Math.min(maxTotal, 300) : maxTotal,
     }) }];
@@ -405,21 +406,21 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
         continue;
       }
       lastOut = out;
-      const r = processOutput(out, p, { maxReplies, maxTotal, allowExclamation: !state.exclamationUsed, handoffActive: state.handoff.active });
+      const r = processOutput(out, pack, { maxReplies, maxTotal, allowExclamation: !state.exclamationUsed, handoffActive: state.handoff.active });
       // Tool step: lookup_offer only, no reply yet. Feed the table back and let the model answer.
       if (r.lookups.length && !r.replies.length && !r.tools.length) {
-        const res = r.lookups.map((id) => ({ id, result: lookupOffer(p, id) }));
+        const res = r.lookups.map((id) => ({ id, result: lookupOffer(pack, id) }));
         messages.push({ role: "assistant", content: JSON.stringify(out) }, { role: "user", content: `Resultado de lookup_offer:\n${JSON.stringify(res, null, 1)}\nAgora responda à pessoa, no mesmo formato JSON. Na resposta, use os marcadores.` });
         meta.lookups = (meta.lookups ?? 0) + r.lookups.length;
         continue;
       }
       // Handoff reasons the facts contradict: concession_request with nothing asked outside the table, and
       // price_mismatch when the customer's amount is in the table.
-      const askedConcession = isConcessionAsk([text, ...lastCustomer].join(" ")) || asksOtherPrice(text, p);
+      const askedConcession = isConcessionAsk([text, ...lastCustomer].join(" ")) || asksOtherPrice(text, pack);
       const wrongConcession = r.tools.filter((t) => t.name === "handoff_to_human" && t.reason === "concession_request" && !askedConcession);
       if (wrongConcession.length && !retried) r.violations.push({ code: "handoff_reason_mismatch", detail: "concession_request é só para pedido de desconto, cupom, parcela, cartão, boleto, reembolso ou outra exceção à tabela, e a pessoa não pediu nada disso. Use o motivo certo, ou não passe a conversa." });
       for (const t of wrongConcession) t.textId = "generic";
-      const wrongMismatch = r.tools.filter((t) => t.name === "handoff_to_human" && t.reason === "price_mismatch" && amountsMatchTable([...lastCustomer, text].join(" "), p));
+      const wrongMismatch = r.tools.filter((t) => t.name === "handoff_to_human" && t.reason === "price_mismatch" && amountsMatchTable([...lastCustomer, text].join(" "), pack));
       if (wrongMismatch.length && !retried) r.violations.push({ code: "price_mismatch_but_table", detail: "O valor que a pessoa disse está na tabela. Confirme pelo marcador e não passe a conversa por price_mismatch." });
       if (wrongMismatch.length && retried && r.replies.length) r.tools = r.tools.filter((t) => !wrongMismatch.includes(t));
       // No handoff active and none asked now, but the text says it was already done: the owner was never told.
@@ -445,7 +446,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     if (lastOut?.memory && typeof lastOut.memory === "object") {
       for (const k of MEMORY_FIELDS) {
         const val = lastOut.memory[k];
-        if (val !== null && val !== undefined && String(val).trim()) state.memory[k] = maskSensitive(String(val)).text.slice(0, 200);
+        if (val !== null && val !== undefined && String(val).trim()) state.memory[k] = maskSensitive(String(val)).text.slice(0, MEMORY_VALUE_MAX);
       }
     }
     if (!result) {
@@ -455,14 +456,14 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
       const h = pushHandoff("bot_error", codeSummary("O assistente não conseguiu responder com segurança e passou a conversa.", state, history, text));
       return finish(fitTurn(pre, [], [h]));
     }
-    if (typeof lastOut.summary === "string" && lastOut.summary.trim()) summary = maskSensitive(lastOut.summary).text.slice(0, 800);
+    if (typeof lastOut.summary === "string" && lastOut.summary.trim()) summary = maskSensitive(lastOut.summary).text.slice(0, ROLLING_SUMMARY_MAX);
     if (result.usedExclamation) state.exclamationUsed = true;
 
     // ------------------------------------------------ rules the model cannot skip
     const hasHandoff = () => result.tools.some((t) => t.name === "handoff_to_human");
     // "É golpe?": the official-number sentence word for word, and the chat goes to a person, every time.
     if (isScamQuestion(text)) {
-      const official = p.texts.official_number;
+      const official = pack.texts.official_number;
       if (official && !pre.includes(official) && !(introSent || intro().length)) pre.push(official);
       if (!hasHandoff()) result.tools.push({ name: "handoff_to_human", reason: "scam_concern",
         summary: codeSummary("A pessoa perguntou se é golpe ou se o número é oficial. O assistente disse o aviso do número oficial.", state, history, text) });
@@ -486,12 +487,12 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     }
     // After the wait for a person ran out, "já que não tem ninguém... quanto sai?" is not an ask for a person.
     const modelAsk = (t) => t.name === "handoff_to_human" && t.reason === "asked_for_person";
-    if (state.personWait?.status === "unavailable" && !isPersonAsk(text) && !PERSON_WORD.test(norm(text)) && result.tools.some(modelAsk)) {
+    if (state.personWait?.status === "unavailable" && !isPersonAsk(text) && !PERSON_WORD.test(normalizeText(text)) && result.tools.some(modelAsk)) {
       const rest = dropHandoffClaims(result.replies);
       if (rest.length) { result.tools = result.tools.filter((t) => !modelAsk(t)); result.replies = rest; }
     }
     // A discount or haggle always goes to a person, even if the model only said no.
-    if (!state.handoff.active && !hasHandoff() && (isDiscountAsk(text) || asksOtherPrice(text, p))) {
+    if (!state.handoff.active && !hasHandoff() && (isDiscountAsk(text) || asksOtherPrice(text, pack))) {
       result.tools.push({ name: "handoff_to_human", reason: "concession_request", summary: codeSummary("A pessoa pediu desconto ou outro preço fora da tabela.", state, history, text) });
       meta.forcedHandoff = "concession_request";
     }
@@ -504,7 +505,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
       state.optedOut = true;
       actions.push({ type: "opt_out" });
       meta.path = "opt_out_model";
-      return finish([p.texts.stop_confirmation], { withButtons: false });
+      return finish([pack.texts.stop_confirmation], { withButtons: false });
     }
     const tail = [];
     for (const t of result.tools) {
@@ -523,10 +524,10 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     // Off topic gets the fixed text, never the model's words, and no handoff.
     if (result.tools.some((t) => t.name === "off_topic") && !result.tools.some((t) => t.name === "handoff_to_human" || t.name === "register_interest")) {
       meta.path = "off_topic";
-      modelReplies = [p.texts.off_topic];
+      modelReplies = [pack.texts.off_topic];
     }
-    if (result.tools.some((t) => t.name === "register_interest") && !modelReplies.length) modelReplies = [p.texts.interest_registered];
-    modelReplies = dropRepeatedSentences(modelReplies, [...pre, ...tail, ...(introSent ? [p.texts.intro_with_referral] : [])]);
+    if (result.tools.some((t) => t.name === "register_interest") && !modelReplies.length) modelReplies = [pack.texts.interest_registered];
+    modelReplies = dropRepeatedSentences(modelReplies, [...pre, ...tail, ...(introSent ? [pack.texts.intro] : [])]);
     if (tail.length) modelReplies = dropHandoffOffers(modelReplies);
     if (state.personWait?.status === "handed" && state.handoff.active) modelReplies = dropHelpOffers(modelReplies);
     if (meta.personWait) modelReplies = dropTeamTalk(modelReplies);
@@ -546,7 +547,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
   // chat, so the customer sees something in a second. Empty when the turn is answered by code anyway. The channel
   // stores it as a bot message, and reply() sees it in the history and does not send it again.
   async function prelude(input) {
-    const p = await getPack();
+    const pack = await getPack();
     const state = normalizeState(input.state);
     const history = Array.isArray(input.history) ? input.history : [];
     const message = { kind: "text", ...(input.message ?? {}) };
@@ -557,7 +558,7 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     if (button?.code) return [];
     const raw = button?.ask ?? (typeof message.text === "string" ? message.text : "");
     if (!raw.trim() || maskSensitive(raw).found || flagCheck(raw) || isTypedDispute(raw) || isLifeRisk(raw) || isOptOut(raw) || isBareGreeting(raw)) return [];
-    return [p.texts.intro_with_referral];
+    return [pack.texts.intro];
   }
 
   return {
@@ -566,13 +567,13 @@ export function createBrain({ provider, pack = null, clock = () => new Date(), h
     // The channel reports that the wait for a person ran out and the owner did not take the chat. The bot says it
     // could not reach anyone now and goes on. The next ask for a person is an ordinary handoff.
     async personTimeout(stateIn) {
-      const p = await getPack();
+      const pack = await getPack();
       const state = normalizeState(stateIn);
-      const pw = personWaitExpired(state.personWait, { now: clock() });
-      if (!pw) return { status: "not_waiting", state };
-      state.personWait = pw;
+      const expiredWait = personWaitExpired(state.personWait, { now: clock() });
+      if (!expiredWait) return { status: "not_waiting", state };
+      state.personWait = expiredWait;
       state.handoff = { ...state.handoff, active: false, ended: true };
-      return { status: "sent", text: p.texts.person_unavailable, state, quick_replies: pickQuickReplies(state) };
+      return { status: "sent", text: pack.texts.person_unavailable, state, quick_replies: pickQuickReplies(state) };
     },
     async pack() { return getPack(); },
     async systemPrompt() { return systemPrompt(await getPack()); },

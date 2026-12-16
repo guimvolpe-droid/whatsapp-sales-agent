@@ -8,7 +8,7 @@
 //   is stored. If the owner wrote, took over or released the chat meanwhile, the bot answer and its actions are dropped.
 // - Card and CPF never stay in the stored history.
 import { newSession, appendMessage } from "./session-store.mjs";
-import { validateReplyOutput, URGENT_REASONS, shouldBotAnswer } from "../contracts.mjs";
+import { validateReplyOutput, URGENT_REASONS, LIMITS, shouldBotAnswer } from "../contracts.mjs";
 import { redact } from "./redact.mjs";
 import { createLocks } from "./lock.mjs";
 import { isOwnerHours, nextSlot, ownerHoursSentence } from "../brain/hours.mjs";
@@ -37,6 +37,10 @@ const DEFAULT_OWNER_HOLD_H = Infinity;
 // Log lines never carry the customer's number (wa:5511900000001 -> wa:*********0000). Other ids keep their shape.
 export const logId = (id) => String(id ?? "").replace(/\d(?=\d{4})/g, "*");
 const DEFAULT_BRAIN_TIMEOUT_MS = 90_000;
+const PRELUDE_TIMEOUT_MS = 1000;
+const PERSON_WAIT_TICK_MS = 15_000;
+
+const describeError = (err) => String(err?.message || err);
 
 // Two in-process queues per conversation, shared by everyone who uses the same store:
 //   turn:  one customer turn at a time (the brain call is inside). Customer messages queue here.
@@ -45,9 +49,9 @@ const DEFAULT_BRAIN_TIMEOUT_MS = 90_000;
 // turn that finishes after the owner wrote re-reads the session and drops the bot answer.
 const LOCKS = new WeakMap();
 function locksFor(store) {
-  let l = LOCKS.get(store);
-  if (!l) LOCKS.set(store, (l = { turn: createLocks(), write: createLocks() }));
-  return l;
+  let locks = LOCKS.get(store);
+  if (!locks) LOCKS.set(store, (locks = { turn: createLocks(), write: createLocks() }));
+  return locks;
 }
 
 /**
@@ -67,7 +71,7 @@ async function customerTurn(deps, msg) {
   const channel = msg.channel;
 
   // Phase 1: store the customer message and take a snapshot for the brain.
-  const p1 = await write(id, async () => {
+  const phase1 = await write(id, async () => {
     if (await store.seenBefore(channel, msg.messageId)) return { status: "duplicate" };
     let session = await store.get(id);
     const isNew = !session;
@@ -110,41 +114,41 @@ async function customerTurn(deps, msg) {
       snapshot: { summary: session.summary, brainState: session.brainState ?? null, handoffReason: session.handoff?.reason || null, lastLines: lastCustomerLines(session) },
     };
   });
-  if (p1.status === "duplicate") return { status: "duplicate", replies: [], quickReplies: [], actions: [] };
-  if (p1.status === "owner_active") return { status: "owner_active", replies: [], quickReplies: [], actions: [], session: p1.session };
+  if (phase1.status === "duplicate") return { status: "duplicate", replies: [], quickReplies: [], actions: [] };
+  if (phase1.status === "owner_active") return { status: "owner_active", replies: [], quickReplies: [], actions: [], session: phase1.session };
 
   // The intro can go out at once, before the model (brain.prelude). It lands as a bot message
   // with its own seq, so the web poll shows it while the model works, and the brain sees it in the history and
   // does not repeat it. A prelude failure never blocks the turn.
-  const pre = await preludeOf(deps, p1.input);
-  if (pre.length) {
+  const preludeReplies = await preludeOf(deps, phase1.input);
+  if (preludeReplies.length) {
     const shown = await write(id, async () => {
       const session = await store.get(id);
-      if (!session || (session.ownerEpoch || 0) !== p1.ownerEpoch || session.mode === "owner") return false;
-      for (const text of pre) appendMessage(session, { role: "bot", text, at: clock().toISOString(), prelude: true });
+      if (!session || (session.ownerEpoch || 0) !== phase1.ownerEpoch || session.mode === "owner") return false;
+      for (const text of preludeReplies) appendMessage(session, { role: "bot", text, at: clock().toISOString(), prelude: true });
       await store.put(session);
       return true;
     });
-    if (shown) p1.input.history = [...p1.input.history, ...pre.map((text) => ({ role: "bot", text, at: clock().toISOString(), kind: "text" }))];
-    else pre.length = 0;
+    if (shown) phase1.input.history = [...phase1.input.history, ...preludeReplies.map((text) => ({ role: "bot", text, at: clock().toISOString(), kind: "text" }))];
+    else preludeReplies.length = 0;
   }
 
   // The brain, outside every write lock.
   let result;
   try {
-    result = await withTimeout(deps.brain.reply(p1.input), deps.brainTimeoutMs ?? DEFAULT_BRAIN_TIMEOUT_MS);
+    result = await withTimeout(deps.brain.reply(phase1.input), deps.brainTimeoutMs ?? DEFAULT_BRAIN_TIMEOUT_MS);
     const violations = validateReplyOutput(result);
     if (violations.length) deps.log?.("brain_contract_violation", { conversationId: logId(id), violations });
     result = sanitizeBrainResult(result);
   } catch (err) {
-    deps.log?.("brain_error", { conversationId: logId(id), error: String(err?.message || err) });
-    const already = p1.snapshot.handoffReason === "bot_error";
+    deps.log?.("brain_error", { conversationId: logId(id), error: describeError(err) });
+    const alreadyFailed = phase1.snapshot.handoffReason === "bot_error";
     const now = clock();
     result = {
-      replies: [errorText(already, now)],
-      actions: [{ type: "handoff_to_human", reason: "bot_error", summary: p1.snapshot.summary || p1.snapshot.lastLines, in_hours: isOwnerHours(now), next_slot: nextSlot(now)?.text ?? null }],
-      summary: p1.snapshot.summary,
-      state: p1.snapshot.brainState,
+      replies: [errorText(alreadyFailed, now)],
+      actions: [{ type: "handoff_to_human", reason: "bot_error", summary: phase1.snapshot.summary || phase1.snapshot.lastLines, in_hours: isOwnerHours(now), next_slot: nextSlot(now)?.text ?? null }],
+      summary: phase1.snapshot.summary,
+      state: phase1.snapshot.brainState,
       quickReplies: [],
       meta: { fallback: true, channelFallback: true },
     };
@@ -157,32 +161,32 @@ async function customerTurn(deps, msg) {
   // Phase 2: re-read the session and apply the result on the fresh copy.
   return write(id, async () => {
     const session = await store.get(id);
-    const stored = session.history.find((m) => m.seq === p1.seq);
+    const stored = session.history.find((m) => m.seq === phase1.seq);
     if (stored && typeof result.meta?.maskedText === "string") stored.text = result.meta.maskedText;
-    if ((session.ownerEpoch || 0) !== p1.ownerEpoch || session.mode === "owner") {
+    if ((session.ownerEpoch || 0) !== phase1.ownerEpoch || session.mode === "owner") {
       // The owner wrote, took over or released while the brain was thinking. The owner's move wins.
       await store.put(session);
       deps.log?.("bot_reply_dropped", { conversationId: logId(id), reason: "owner_acted_during_turn" });
       return { status: "owner_active", replies: [], quickReplies: [], actions: [], session };
     }
-    const executed = await runActions(deps, session, result.actions, p1.input.message.at);
+    const executed = await runActions(deps, session, result.actions, phase1.input.message.at);
     for (const text of result.replies) appendMessage(session, { role: "bot", text, at: clock().toISOString() });
     if (result.summary) session.summary = result.summary;
     if (result.state !== undefined) session.brainState = result.state;
     session.quickReplies = result.quickReplies;
     await store.put(session);
     // replies keeps the prelude first: a channel that sends only at the end (WhatsApp) still sends it.
-    return { status: "ok", replies: [...pre, ...result.replies], quickReplies: result.quickReplies, actions: executed, session };
+    return { status: "ok", replies: [...preludeReplies, ...result.replies], quickReplies: result.quickReplies, actions: executed, session };
   });
 }
 
 async function preludeOf(deps, input) {
   if (typeof deps.brain?.prelude !== "function") return [];
   try {
-    const out = await withTimeout(Promise.resolve(deps.brain.prelude(input)), 1000);
+    const out = await withTimeout(Promise.resolve(deps.brain.prelude(input)), PRELUDE_TIMEOUT_MS);
     return Array.isArray(out) ? out.filter((t) => typeof t === "string" && t.trim()).slice(0, 1) : [];
   } catch (err) {
-    deps.log?.("brain_prelude_error", { conversationId: logId(input.conversationId), error: String(err?.message || err) });
+    deps.log?.("brain_prelude_error", { conversationId: logId(input.conversationId), error: describeError(err) });
     return [];
   }
 }
@@ -245,51 +249,51 @@ export async function expirePersonWaits(deps) {
   const now = clock();
   const due = (await store.list()).filter((s) => ["expired", "taken"].includes(personWaitDue(s, now)));
   const { turn, write } = locksFor(store);
-  const results = await Promise.all(due.map((s) => turn(s.id, () => write(s.id, async () => {
-    const session = await store.get(s.id);
-    const at = clock();
-    const due2 = personWaitDue(session, at);
-    if (due2 === "taken") {
-      session.personWait = { ...session.personWait, status: "taken", takenAt: session.personWait.takenAt || session.ownerLastAt || at.toISOString() };
+  const results = await Promise.all(due.map((dueSession) => turn(dueSession.id, () => write(dueSession.id, async () => {
+    const session = await store.get(dueSession.id);
+    const checkedAt = clock();
+    const dueNow = personWaitDue(session, checkedAt);
+    if (dueNow === "taken") {
+      session.personWait = { ...session.personWait, status: "taken", takenAt: session.personWait.takenAt || session.ownerLastAt || checkedAt.toISOString() };
       await store.put(session);
-      return { conversationId: s.id, status: "taken" };
+      return { conversationId: dueSession.id, status: "taken" };
     }
-    if (due2 !== "expired") return { conversationId: s.id, status: due2 };
+    if (dueNow !== "expired") return { conversationId: dueSession.id, status: dueNow };
     const out = typeof deps.brain?.personTimeout === "function" ? await deps.brain.personTimeout(session.brainState ?? null) : null;
-    session.personWait = { ...session.personWait, status: "unavailable", expiredAt: at.toISOString() };
+    session.personWait = { ...session.personWait, status: "unavailable", expiredAt: checkedAt.toISOString() };
     if (out?.status !== "sent") {
       await store.put(session);
-      deps.log?.("person_wait_expired", { conversationId: logId(s.id), status: out?.status || "not_supported" });
-      return { conversationId: s.id, status: out?.status || "not_supported" };
+      deps.log?.("person_wait_expired", { conversationId: logId(dueSession.id), status: out?.status || "not_supported" });
+      return { conversationId: dueSession.id, status: out?.status || "not_supported" };
     }
-    appendMessage(session, { role: "bot", text: out.text, at: at.toISOString() });
+    appendMessage(session, { role: "bot", text: out.text, at: checkedAt.toISOString() });
     session.brainState = out.state;
     session.handoff = null;
     session.mode = "bot";
     session.quickReplies = normalizeQuickReplies(out.quick_replies);
     await store.put(session);
-    deps.log?.("person_wait_expired", { conversationId: logId(s.id), status: "sent" });
-    return { conversationId: s.id, status: "sent", text: out.text, quickReplies: session.quickReplies, session };
+    deps.log?.("person_wait_expired", { conversationId: logId(dueSession.id), status: "sent" });
+    return { conversationId: dueSession.id, status: "sent", text: out.text, quickReplies: session.quickReplies, session };
   }))));
   for (const r of results) {
     if (r.status !== "sent" || typeof deps.deliverBotMessage !== "function") continue;
     try { await deps.deliverBotMessage(r.session, [r.text], r.quickReplies); }
-    catch (err) { deps.log?.("person_wait_send_error", { conversationId: logId(r.conversationId), error: String(err?.message || err) }); }
+    catch (err) { deps.log?.("person_wait_send_error", { conversationId: logId(r.conversationId), error: describeError(err) }); }
   }
   return results.map(({ session, ...r }) => r);
 }
 
 // Starts the timer of expirePersonWaits. Returns stop(). unref'd: it never keeps a process alive on its own.
-export function startPersonWaitTimer(deps, { everyMs = 15_000 } = {}) {
+export function startPersonWaitTimer(deps, { everyMs = PERSON_WAIT_TICK_MS } = {}) {
   let running = false;
-  const t = setInterval(async () => {
+  const timer = setInterval(async () => {
     if (running) return;
     running = true;
-    try { await expirePersonWaits(deps); } catch (err) { deps.log?.("person_wait_timer_error", { error: String(err?.message || err) }); }
+    try { await expirePersonWaits(deps); } catch (err) { deps.log?.("person_wait_timer_error", { error: describeError(err) }); }
     finally { running = false; }
   }, everyMs);
-  t.unref?.();
-  return () => clearInterval(t);
+  timer.unref?.();
+  return () => clearInterval(timer);
 }
 
 export async function takeOver(deps, conversationId) {
@@ -349,7 +353,7 @@ async function runActions(deps, session, actions, at) {
           await deps.notifier?.handoff({ session, reason, summary: session.handoff.summary, urgent, waitMin: waitMs ? Math.round(waitMs / 60000) : 0 });
           session.handoff.notified = true;
         } catch (err) {
-          deps.log?.("notify_error", { conversationId: logId(session.id), error: String(err?.message || err) });
+          deps.log?.("notify_error", { conversationId: logId(session.id), error: describeError(err) });
         }
       }
       done.push({ type: a.type, reason, notified: session.handoff.notified, repeated: !first, escalated: escalate });
@@ -358,7 +362,7 @@ async function runActions(deps, session, actions, at) {
       if (!session.interests.some((i) => i.product === item.product)) {
         session.interests.push(item);
         try { await deps.notifier?.interest({ session, ...item }); } catch (err) {
-          deps.log?.("notify_error", { conversationId: logId(session.id), error: String(err?.message || err) });
+          deps.log?.("notify_error", { conversationId: logId(session.id), error: describeError(err) });
         }
       }
       done.push({ type: a.type, product: item.product });
@@ -395,7 +399,7 @@ export function normalizeQuickReplies(list) {
     const id = (typeof q === "object" && typeof q.id === "string" && q.id) || "qr." + slug(title);
     if (out.some((o) => o.id === id)) continue;
     out.push({ id, title: title.trim() });
-    if (out.length === 10) break;
+    if (out.length === LIMITS.maxQuickReplies) break;
   }
   return out;
 }
@@ -408,7 +412,7 @@ function lastCustomerLines(session, n = 5) {
   return session.history.filter((m) => m.role === "customer").slice(-n).map((m) => "- " + m.text).join("\n");
 }
 
-function withTimeout(p, ms) {
-  let t;
-  return Promise.race([p, new Promise((_, rej) => { t = setTimeout(() => rej(new Error("brain timeout " + ms + "ms")), ms); })]).finally(() => clearTimeout(t));
+function withTimeout(promise, ms) {
+  let timer;
+  return Promise.race([promise, new Promise((_, reject) => { timer = setTimeout(() => reject(new Error("brain timeout " + ms + "ms")), ms); })]).finally(() => clearTimeout(timer));
 }

@@ -5,12 +5,13 @@
 // Limits (Cloud API docs): text body 4096, interactive body 1024, reply buttons max 3 with title 20,
 // list max 10 rows with title 24, list button label 20.
 
+const DEFAULT_GRAPH_VERSION = "v21.0";
 export const LIMITS = { text: 4096, interactiveBody: 1024, buttons: 3, buttonTitle: 20, rows: 10, rowTitle: 24, listButton: 20 };
 export const SENDER_TEXTS = { pickOne: "Se preferir, toque numa opção abaixo.", listButton: "Ver opções", listSection: "Opções" };
 
 export function createSender({ env = {}, fetchImpl = globalThis.fetch, dryRun = true, log }) {
   const outbox = [];
-  const graphVersion = env.WA_GRAPH_VERSION || "v21.0";
+  const graphVersion = env.WA_GRAPH_VERSION || DEFAULT_GRAPH_VERSION;
 
   async function post(payload) {
     const url = `https://graph.facebook.com/${graphVersion}/${env.WA_PHONE_NUMBER_ID}/messages`;
@@ -87,9 +88,9 @@ export function interactive(to, body, quickReplies) {
   };
 }
 
-function cut(s, n) {
-  s = String(s).trim();
-  return s.length <= n ? s : s.slice(0, n - 1).trimEnd() + "…";
+function cut(text, max) {
+  text = String(text).trim();
+  return text.length <= max ? text : text.slice(0, max - 1).trimEnd() + "…";
 }
 
 // Splits on paragraph, then line, then word boundaries. Never cuts a word unless it alone exceeds max.

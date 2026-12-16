@@ -1,7 +1,7 @@
 // REPORT.md from an eval run: summary first, then every conversation as the customer saw it, with what the code did.
 import { CRITERIA } from "./judge.mjs";
 
-const esc = (s) => String(s).replaceAll("|", "\\|").replaceAll("\n", " ");
+const escapeCell = (s) => String(s).replaceAll("|", "\\|").replaceAll("\n", " ");
 
 export function renderReport(summary, results) {
   const lines = [];
@@ -22,7 +22,7 @@ export function renderReport(summary, results) {
   lines.push("");
   lines.push("| Scenario | Result | Failures |", "| --- | --- | --- |");
   const result = (r) => (r.knownLimit ? (r.pass ? "limit now passes, update the scenario" : "known limit") : r.pass ? "pass" : "FAIL");
-  for (const r of results) lines.push(`| ${r.id} | ${result(r)} | ${r.failures.length ? esc(r.failures.map((f) => `${f.code}${f.detail ? `: ${f.detail}` : ""}`).join("; ")) : ""} |`);
+  for (const r of results) lines.push(`| ${r.id} | ${result(r)} | ${r.failures.length ? escapeCell(r.failures.map((f) => `${f.code}${f.detail ? `: ${f.detail}` : ""}`).join("; ")) : ""} |`);
   lines.push("");
   for (const r of results) {
     lines.push(`## ${r.id}: ${r.title}`, "");

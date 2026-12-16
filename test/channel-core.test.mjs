@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { memoryKV } from "../src/channel/kv.mjs";
 import { createSessionStore, MAX_HISTORY } from "../src/channel/session-store.mjs";
 import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver, CHANNEL_TEXTS, normalizeQuickReplies, errorText } from "../src/channel/conversation.mjs";
-import { createNotifier, handoffText } from "../src/channel/notifier.mjs";
+import { createNotifier, handoffNoticeText } from "../src/channel/notifier.mjs";
 import { validateReplyInput } from "../src/contracts.mjs";
 
 function setup({ reply, now = "2026-12-08T13:00:00.000Z" } = {}) {
@@ -60,13 +60,13 @@ test("the same message id delivered twice reaches the brain once", async () => {
 });
 
 test("button click goes to the brain as kind button only when the bot offered that button", async () => {
-  const { deps, calls } = setup({ reply: () => ({ replies: ["oi"], actions: [], quick_replies: [{ id: "qr.precos", title: "Ver preços" }], summary: null, state: {} }) });
+  const { deps, calls } = setup({ reply: () => ({ replies: ["oi"], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }) });
   await handleCustomerMessage(deps, msg("Ver exemplos", { buttonId: "qr.exemplos" }));
   assert.equal(calls[0].message.kind, "text", "button never offered: free text with the title");
   assert.equal(calls[0].message.buttonId, null);
-  await handleCustomerMessage(deps, msg("Ver preços", { buttonId: "qr.precos", kind: "button" }));
+  await handleCustomerMessage(deps, msg("Ver preços", { buttonId: "qr.prices", kind: "button" }));
   assert.equal(calls[1].message.kind, "button");
-  assert.equal(calls[1].message.buttonId, "qr.precos");
+  assert.equal(calls[1].message.buttonId, "qr.prices");
   assert.deepEqual(validateReplyInput(calls[1]), []);
   await handleCustomerMessage(deps, msg("Forjado", { buttonId: "qr.desconto-50", kind: "button" }));
   assert.equal(calls[2].message.kind, "text");
@@ -263,7 +263,7 @@ test("history is capped and 30 parallel messages lose no write", async () => {
 
 test("handoff text for WhatsApp tells the owner how to give the chat back to the bot", () => {
   const session = { id: "wa:5511900000001", channel: "whatsapp", customer: { name: "Ana" }, history: [{ role: "customer", text: "quero fechar" }] };
-  const t = handoffText({ session, reason: "ready_to_close", summary: "pacote de 3 vídeos" });
+  const t = handoffNoticeText({ session, reason: "ready_to_close", summary: "pacote de 3 vídeos" });
   assert.match(t, /Ana \(\+5511900000001\)/);
   assert.match(t, /#bot 5511900000001/);
   assert.doesNotMatch(t, /[;—]/);

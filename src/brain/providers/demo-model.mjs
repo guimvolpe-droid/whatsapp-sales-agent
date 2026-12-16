@@ -6,9 +6,10 @@
 //   - a price question first calls lookup_offer with no reply, then answers with markers after the tool result.
 //   - a quantity outside the table (e.g. "4 vídeos") first gets an invented price on purpose. The guardrail refuses
 //     it (money_not_in_table) and the corrective retry gets the right answer from the table.
-const fold = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+import { normalizeText } from "../guardrails.mjs";
+import { NEW_MESSAGE_HEADING } from "../prompt.mjs";
 
-const NEW_MESSAGE = "# Mensagem nova do cliente\n";
+const NEW_MESSAGE = NEW_MESSAGE_HEADING + "\n";
 function customerMessage(messages) {
   const first = String(messages[0]?.content ?? "");
   const i = first.lastIndexOf(NEW_MESSAGE);
@@ -20,13 +21,13 @@ const call = (name, args = {}) => ({ name, args: { reason: null, summary: null, 
 const answer = (replies, tool_calls = [], summary = "") => ({ replies, tool_calls, memory: {}, summary });
 
 function packageOf(t) {
-  if (/\binstitucional\b/.test(t)) return "institucional";
+  if (/\binstitucional\b/.test(t)) return "corporate-video";
   if (/\b(6|seis)\b/.test(t)) return "reels-6";
   return "reels-3";
 }
 
 function priceReply(t) {
-  if (/\binstitucional\b/.test(t)) return ["O {{offer.institucional.name}} sai por {{offer.institucional.price}}, com roteiro, gravação e entrevista com até 2 pessoas."];
+  if (/\binstitucional\b/.test(t)) return ["O {{offer.corporate-video.name}} sai por {{offer.corporate-video.price}}, com roteiro, gravação e entrevista com até 2 pessoas."];
   return [
     "O {{offer.reels-3.name}} tem {{offer.reels-3.quantity}} vídeos de até {{offer.reels-3.max_seconds}} segundos por {{offer.reels-3.price}}. O {{offer.reels-6.name}} tem {{offer.reels-6.quantity}} vídeos por {{offer.reels-6.price}}.",
     "Para que seria o vídeo?",
@@ -35,7 +36,7 @@ function priceReply(t) {
 
 // The answer for one customer message. `step` says where the loop is: "first", "after_lookup" or "correction".
 export function demoAnswer(text, step = "first") {
-  const t = fold(text);
+  const t = normalizeText(text);
   const summary = `A pessoa escreveu: "${String(text).slice(0, 80)}".`;
   const qty = t.match(/\b(\d+)\s*(videos?|reels)\b/);
   const oddQty = qty && ![1, 3, 6].includes(Number(qty[1])) && Number(qty[1]) < 20;
@@ -60,12 +61,12 @@ export function demoAnswer(text, step = "first") {
   }
   if (/\b(golpe|fraude|confiavel|de verdade)\b/.test(t)) return answer(["Nada é pago antes de você aprovar o roteiro, e o pagamento é só pelo link que a equipe manda."], [], summary);
   if (/\b(ja paguei|comprovante|fiz o pix)\b/.test(t)) return answer(["Eu não consigo ver pagamentos por aqui."], [], summary);
-  if (/\b(mensal|todo mes|assinatura)\b/.test(t)) return answer(["O plano mensal tem {{offer.plano-mensal.quantity}} vídeos por mês, {{offer.plano-mensal.price}} por mês, sem fidelidade."], [], summary);
+  if (/\b(mensal|todo mes|assinatura)\b/.test(t)) return answer(["O plano mensal tem {{offer.monthly-plan.quantity}} vídeos por mês, {{offer.monthly-plan.price}} por mês, sem fidelidade."], [], summary);
   if (/\b(quanto|preco|precos|valor|valores|custa|tabela)\b/.test(t)) {
     if (step === "first") return answer([], [call("lookup_offer", { id: null })], summary);
     return answer(priceReply(t), [], summary);
   }
-  if (/\b(prazo|demora|quanto tempo|fica pronto|entrega)\b/.test(t)) return answer(["Os reels ficam prontos em {{offer.lead-reels.business_days}} dias úteis depois da gravação, e o vídeo institucional em {{offer.lead-institucional.business_days}} dias úteis."], [], summary);
+  if (/\b(prazo|demora|quanto tempo|fica pronto|entrega)\b/.test(t)) return answer(["Os reels ficam prontos em {{offer.lead-reels.business_days}} dias úteis depois da gravação, e o vídeo institucional em {{offer.lead-corporate-video.business_days}} dias úteis."], [], summary);
   if (/\b(pagamento|pagar|pago|pix)\b/.test(t)) return answer(["{{offer.payment_terms}} Nada é pago antes de você aprovar o roteiro."], [], summary);
   if (/\b(exemplo|exemplos|portfolio|trabalhos)\b/.test(t)) return answer(["Os exemplos estão na página de portfólio do site do estúdio."], [], summary);
   if (/\b(como funciona|processo|roteiro|gravacao|grava)\b/.test(t)) return answer(["Funciona assim: a equipe escreve o roteiro, você aprova, a gente grava no seu negócio e entrega editado, com {{offer.revisions.rounds_per_video}} rodadas de ajuste por vídeo."], [], summary);

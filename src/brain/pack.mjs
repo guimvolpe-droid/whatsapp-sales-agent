@@ -26,7 +26,7 @@ export function formatBrl(cents) {
   return `R$ ${s}${dec ? "," + String(dec).padStart(2, "0") : ""}`;
 }
 
-const sha = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12);
+const shortHash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12);
 
 export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = {}) {
   const jsonText = readFileSync(join(dir, `${business}.json`), "utf8");
@@ -39,35 +39,35 @@ export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = 
   const offers = [];
   const qtyByCents = {}; // package price -> its quantity, for "6 vídeos por R$ 690" style mismatches
 
-  for (const p of table.packages) {
-    markers[`offer.${p.id}.name`] = p.name;
-    markers[`offer.${p.id}.price`] = formatBrl(p.price_cents);
-    markers[`offer.${p.id}.quantity`] = String(p.quantity);
-    markers[`offer.${p.id}.max_seconds`] = String(p.max_seconds);
-    money.add(p.price_cents);
-    qtyByCents[p.price_cents] = p.quantity;
-    offers.push({ id: p.id, kind: "package", name: p.name, quantity: p.quantity, max_seconds: p.max_seconds,
-      price: formatBrl(p.price_cents), included: p.included });
+  for (const pkg of table.packages) {
+    markers[`offer.${pkg.id}.name`] = pkg.name;
+    markers[`offer.${pkg.id}.price`] = formatBrl(pkg.price_cents);
+    markers[`offer.${pkg.id}.quantity`] = String(pkg.quantity);
+    markers[`offer.${pkg.id}.max_seconds`] = String(pkg.max_seconds);
+    money.add(pkg.price_cents);
+    qtyByCents[pkg.price_cents] = pkg.quantity;
+    offers.push({ id: pkg.id, kind: "package", name: pkg.name, quantity: pkg.quantity, max_seconds: pkg.max_seconds,
+      price: formatBrl(pkg.price_cents), included: pkg.included });
   }
-  for (const s of table.surcharges ?? []) {
-    markers[`offer.${s.id}.price`] = formatBrl(s.price_cents);
-    money.add(s.price_cents);
-    offers.push({ id: s.id, kind: "surcharge", name: s.name, price: `${formatBrl(s.price_cents)} ${s.unit}` });
+  for (const surcharge of table.surcharges ?? []) {
+    markers[`offer.${surcharge.id}.price`] = formatBrl(surcharge.price_cents);
+    money.add(surcharge.price_cents);
+    offers.push({ id: surcharge.id, kind: "surcharge", name: surcharge.name, price: `${formatBrl(surcharge.price_cents)} ${surcharge.unit}` });
   }
-  const mp = table.monthly_plan;
-  if (mp) {
-    markers[`offer.${mp.id}.price`] = formatBrl(mp.price_cents);
-    markers[`offer.${mp.id}.quantity`] = String(mp.quantity);
-    money.add(mp.price_cents);
-    offers.push({ id: mp.id, kind: "monthly_plan", name: mp.name, quantity: mp.quantity, max_seconds: mp.max_seconds,
-      price: `${formatBrl(mp.price_cents)} ${mp.unit}`, terms: mp.terms });
+  const plan = table.monthly_plan;
+  if (plan) {
+    markers[`offer.${plan.id}.price`] = formatBrl(plan.price_cents);
+    markers[`offer.${plan.id}.quantity`] = String(plan.quantity);
+    money.add(plan.price_cents);
+    offers.push({ id: plan.id, kind: "monthly_plan", name: plan.name, quantity: plan.quantity, max_seconds: plan.max_seconds,
+      price: `${formatBrl(plan.price_cents)} ${plan.unit}`, terms: plan.terms });
   }
-  for (const l of table.lead_times ?? []) {
-    markers[`offer.${l.id}.business_days`] = String(l.business_days);
-    days.add(l.business_days);
+  for (const lead of table.lead_times ?? []) {
+    markers[`offer.${lead.id}.business_days`] = String(lead.business_days);
+    days.add(lead.business_days);
   }
   offers.push({ id: "lead-times", kind: "lead_times",
-    rows: (table.lead_times ?? []).map((l) => `${l.applies_to.join(", ")}: ${l.business_days} dias úteis ${l.counted_from}`) });
+    rows: (table.lead_times ?? []).map((lead) => `${lead.applies_to.join(", ")}: ${lead.business_days} dias úteis ${lead.counted_from}`) });
   markers["offer.revisions.rounds_per_video"] = String(table.revisions?.rounds_per_video ?? "");
   markers["offer.payment_terms"] = table.payment_terms;
   const hours = { ...DEFAULT_HOURS, ...(table.hours ?? {}) };
@@ -80,7 +80,7 @@ export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = 
 
   return {
     id: table.id,
-    version: `${table.version}+${sha(jsonText + kbRaw)}`,
+    version: `${table.version}+${shortHash(jsonText + kbRaw)}`,
     business: { ...table.business },
     kbText,
     texts: { ...table.texts },

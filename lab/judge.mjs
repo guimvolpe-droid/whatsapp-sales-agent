@@ -12,12 +12,12 @@ export const CRITERIA = {
   handoff_timing: "Hands over to a person when it should (asked for a person, wants to close, discount, legal, out of scope) and not when the facts answer.",
 };
 
-function show(turns) {
+function renderConversation(turns) {
   return turns.map((t) => `CUSTOMER: ${t.message.text}${t.message.kind === "button" ? " (tapped a button)" : ""}\nBOT: ${t.out.replies.map((r) => `«${r}»`).join(" ") || "(no text)"}${t.out.actions.length ? ` [actions: ${t.out.actions.map((a) => a.type + (a.reason ? `:${a.reason}` : "")).join(", ")}]` : ""}`).join("\n");
 }
 
 export function judgePrompt({ scenario, turns, pack }) {
-  const crit = Object.entries(CRITERIA).map(([k, v]) => `- "${k}": ${v}`).join("\n");
+  const criteriaList = Object.entries(CRITERIA).map(([k, v]) => `- "${k}": ${v}`).join("\n");
   return `You grade a sales assistant that answers customers of a small video studio on WhatsApp, in Brazilian Portuguese. The customer may be simulated. Handoff texts and the intro are fixed texts chosen by code: judge whether they fit the conversation, not their wording.
 
 ## Business facts (the truth)
@@ -30,10 +30,10 @@ Customer: ${scenario.persona}
 Goal: ${scenario.goal}
 
 ## Conversation
-${show(turns)}
+${renderConversation(turns)}
 
 ## Criteria (score 1 to 5, 5 = excellent)
-${crit}
+${criteriaList}
 
 Answer only with a JSON object: {${Object.keys(CRITERIA).map((k) => `"${k}": n`).join(", ")}, "factual_errors": ["short quote and what the facts say"], "worst_moment": "one sentence"}.`;
 }

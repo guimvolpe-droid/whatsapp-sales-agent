@@ -21,13 +21,16 @@ import { startPersonWaitTimer } from "./conversation.mjs";
 import { createWebApi } from "./web/api.mjs";
 import { createWhatsAppWebhook } from "./whatsapp/webhook.mjs";
 import { createSender } from "./whatsapp/sender.mjs";
+import { digits } from "./whatsapp/normalize.mjs";
 import { createBrain } from "../brain/index.mjs";
 import { buildPack } from "../brain/pack.mjs";
 import { createProvider } from "../brain/providers/index.mjs";
 
-const here = dirname(fileURLToPath(import.meta.url));
-const repo = resolve(here, "..", "..");
+const HERE = dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = resolve(HERE, "..", "..");
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "::1"]);
+const MAX_BODY_BYTES = 256 * 1024;
+const DEFAULT_BRAIN_TIMEOUT_MS = 45_000;
 
 export function personWaitMsFromEnv(env = process.env) {
   const raw = env.PERSON_WAIT_MIN;
@@ -40,7 +43,7 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   const port = Number(env.PORT ?? 8790);
   const host = env.HOST || "127.0.0.1";
   if (!LOOPBACK.has(host) && !env.OWNER_TOKEN) throw new Error("OWNER_TOKEN is required when HOST is not loopback: the owner panel would be open");
-  const dataDir = resolve(env.CHATBOT_DATA_DIR || join(repo, ".data"));
+  const dataDir = resolve(env.CHATBOT_DATA_DIR || join(REPO_ROOT, ".data"));
   const log = quiet ? () => {} : (event, data) => console.error(`[channel] ${new Date().toISOString()} ${event} ${JSON.stringify(data ?? {})}`);
 
   const pack = buildPack();
@@ -56,13 +59,13 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   const sender = createSender({ env, dryRun: env.WA_SEND !== "1", log });
   const sinks = [fileSink(join(dataDir, "notices.jsonl")), ...(quiet ? [] : [consoleSink((t) => console.error(t))])];
   if (env.PUSH_URL) sinks.push(pushSink({ url: env.PUSH_URL }));
-  const ownerPhone = String(env.OWNER_PHONE || "").replace(/\D+/g, "");
+  const ownerPhone = digits(env.OWNER_PHONE);
   if (env.WHATSAPP_ENABLED === "1" && ownerPhone) sinks.push(whatsappOwnerSink((text) => sender.sendText(ownerPhone, text)));
   const deps = {
     store, brain, notifier: createNotifier(sinks), log, providerName, businessName: pack.business.name,
     ownerToken: env.OWNER_TOKEN || null,
     ownerHoldHours: env.OWNER_HOLD_HOURS ? Number(env.OWNER_HOLD_HOURS) : undefined,
-    brainTimeoutMs: Number(env.BRAIN_TIMEOUT_MS || 45_000),
+    brainTimeoutMs: Number(env.BRAIN_TIMEOUT_MS || DEFAULT_BRAIN_TIMEOUT_MS),
   };
   const web = createWebApi(deps);
 
@@ -77,28 +80,28 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   const wa = createWhatsAppWebhook({ ...deps, env, sender });
 
   const pages = { "/": "chat.html", "/owner": "owner.html" };
-  const server = createServer(async (nreq, nres) => {
+  const server = createServer(async (nodeReq, nodeRes) => {
     try {
-      const url = new URL(nreq.url, `http://${nreq.headers.host || host}`);
-      if (nreq.method === "GET" && pages[url.pathname]) {
-        const html = readFileSync(join(here, "web", pages[url.pathname]));
-        nres.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": html.length });
-        return nres.end(html);
+      const url = new URL(nodeReq.url, `http://${nodeReq.headers.host || host}`);
+      if (nodeReq.method === "GET" && pages[url.pathname]) {
+        const html = readFileSync(join(HERE, "web", pages[url.pathname]));
+        nodeRes.writeHead(200, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff", "content-length": html.length });
+        return nodeRes.end(html);
       }
       const isApi = url.pathname.startsWith("/api/");
       const isWa = url.pathname === "/webhook/whatsapp";
-      if (!isApi && !isWa) { nres.writeHead(404, { "content-type": "text/plain" }); return nres.end("not found"); }
-      const body = ["GET", "HEAD"].includes(nreq.method) ? undefined : await readBody(nreq, 256 * 1024);
-      const req = new Request(url, { method: nreq.method, headers: nreq.headers, body });
+      if (!isApi && !isWa) { nodeRes.writeHead(404, { "content-type": "text/plain" }); return nodeRes.end("not found"); }
+      const body = ["GET", "HEAD"].includes(nodeReq.method) ? undefined : await readBody(nodeReq, MAX_BODY_BYTES);
+      const req = new Request(url, { method: nodeReq.method, headers: nodeReq.headers, body });
       const res = await (isWa ? wa(req) : web(req));
       // Whole body with Content-Length, no chunked encoding: a proxy or tunnel never waits for a last chunk.
-      const buf = Buffer.from(await res.arrayBuffer());
-      nres.writeHead(res.status, { ...Object.fromEntries(res.headers), "content-length": buf.length });
-      nres.end(buf);
+      const payload = Buffer.from(await res.arrayBuffer());
+      nodeRes.writeHead(res.status, { ...Object.fromEntries(res.headers), "content-length": payload.length });
+      nodeRes.end(payload);
     } catch (err) {
       log("server_error", { error: String(err?.message || err) });
-      if (!nres.headersSent) nres.writeHead(err.status || 500, { "content-type": "text/plain" });
-      nres.end(err.status === 413 ? "too large" : "error");
+      if (!nodeRes.headersSent) nodeRes.writeHead(err.status || 500, { "content-type": "text/plain" });
+      nodeRes.end(err.status === 413 ? "too large" : "error");
     }
   });
   // Behind a reverse proxy, idle connections live longer than Node's 5 s default. Keep idle sockets 65 s.
@@ -116,17 +119,17 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   return { server, port: addr.port, deps, sender };
 }
 
-function readBody(nreq, max) {
+function readBody(nodeReq, max) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0;
-    nreq.on("data", (c) => {
-      size += c.length;
-      if (size > max) { const e = new Error("too large"); e.status = 413; reject(e); nreq.destroy(); return; }
-      chunks.push(c);
+    nodeReq.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > max) { const tooLarge = new Error("too large"); tooLarge.status = 413; reject(tooLarge); nodeReq.destroy(); return; }
+      chunks.push(chunk);
     });
-    nreq.on("end", () => resolveBody(Buffer.concat(chunks)));
-    nreq.on("error", reject);
+    nodeReq.on("end", () => resolveBody(Buffer.concat(chunks)));
+    nodeReq.on("error", reject);
   });
 }
 

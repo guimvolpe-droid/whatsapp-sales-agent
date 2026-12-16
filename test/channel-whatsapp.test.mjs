@@ -37,8 +37,8 @@ const metaEcho = (text, to = CUSTOMER, id = "wamid.E1") => ({
 test("Meta format: text, button reply, audio, reaction, status and echo", () => {
   const [t] = normalize(metaText("oi, quanto custa?"));
   assert.deepEqual([t.type, t.from, t.name, t.kind, t.text, t.messageId], ["inbound", CUSTOMER, "Ana", "text", "oi, quanto custa?", "wamid.A1"]);
-  const [b] = normalize(metaButton("qr.precos", "Ver preços"));
-  assert.deepEqual([b.kind, b.text, b.buttonId], ["button", "Ver preços", "qr.precos"]);
+  const [b] = normalize(metaButton("qr.prices", "Ver preços"));
+  assert.deepEqual([b.kind, b.text, b.buttonId], ["button", "Ver preços", "qr.prices"]);
   const audio = normalize({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { messages: [{ from: CUSTOMER, id: "a", type: "audio", audio: { id: "media1" } }] } }] }] });
   assert.deepEqual([audio[0].kind, audio[0].media, audio[0].text], ["unsupported", "audio", ""]);
   const reaction = normalize({ object: "whatsapp_business_account", entry: [{ changes: [{ field: "messages", value: { messages: [{ from: CUSTOMER, id: "r", type: "reaction", reaction: { emoji: "x" } }] } }] }] });
@@ -78,7 +78,7 @@ test("sender: up to 3 quick replies become buttons, 4 to 10 become a list, title
 
 test("sender builds Cloud API requests in dry-run without network, and never records the token", async () => {
   const meta = createSender({ env: { WA_PHONE_NUMBER_ID: "PNID", WA_ACCESS_TOKEN: "test-access-token" }, fetchImpl: () => { throw new Error("no network in dry-run"); } });
-  await meta.sendReplies(CUSTOMER, ["Oi.", "Quer ver os preços?"], [{ id: "qr.precos", title: "Ver preços" }]);
+  await meta.sendReplies(CUSTOMER, ["Oi.", "Quer ver os preços?"], [{ id: "qr.prices", title: "Ver preços" }]);
   assert.equal(meta.outbox.length, 2);
   assert.match(meta.outbox[0].url, /graph\.facebook\.com\/v\d+\.\d+\/PNID\/messages$/);
   assert.equal(meta.outbox[0].payload.messaging_product, "whatsapp");
@@ -100,7 +100,7 @@ function makeWebhook(extraVars = {}, reply) {
     clock: () => new Date("2026-12-07T22:00:00Z"),
     store: createSessionStore(memoryKV()),
     notifier: createNotifier([async (e) => notices.push(e)]),
-    brain: { async reply(input) { calls.push(input); return reply ? reply(input) : { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume."], actions: [], quick_replies: [{ id: "qr.precos", title: "Ver preços" }], summary: null, state: {} }; } },
+    brain: { async reply(input) { calls.push(input); return reply ? reply(input) : { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume."], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }; } },
     onProcessed: (p) => (last = p),
   };
   const handle = createWhatsAppWebhook(deps);

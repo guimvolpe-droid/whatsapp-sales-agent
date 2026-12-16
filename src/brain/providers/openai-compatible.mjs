@@ -1,5 +1,7 @@
 // Any endpoint that speaks the OpenAI Chat Completions shape (hosted or local servers). Plain fetch.
 // JSON mode keeps the answer an object. The brain still parses tolerantly and validates every field.
+const ERROR_BODY_MAX = 300;
+
 export class OpenAICompatibleError extends Error {}
 
 export function createOpenAICompatibleProvider({
@@ -17,16 +19,16 @@ export function createOpenAICompatibleProvider({
       const body = {
         model,
         max_tokens: maxTokens,
-        messages: [{ role: "system", content: system }, ...messages.map((m) => ({ role: m.role, content: m.content }))],
+        messages: [{ role: "system", content: system }, ...messages.map((entry) => ({ role: entry.role, content: entry.content }))],
         ...(jsonMode ? { response_format: { type: "json_object" } } : {}),
       };
       const headers = { "content-type": "application/json" };
       if (apiKey) headers.authorization = `Bearer ${apiKey}`;
       try {
         const res = await fetchImpl(url, { method: "POST", signal: ctrl.signal, headers, body: JSON.stringify(body) });
-        if (!res.ok) throw new OpenAICompatibleError(`openai-compatible ${res.status}: ${(await res.text()).slice(0, 300)}`);
-        const data = await res.json();
-        const choice = data.choices?.[0];
+        if (!res.ok) throw new OpenAICompatibleError(`openai-compatible ${res.status}: ${(await res.text()).slice(0, ERROR_BODY_MAX)}`);
+        const completion = await res.json();
+        const choice = completion.choices?.[0];
         if (choice?.finish_reason === "length") throw new OpenAICompatibleError("openai-compatible answer cut at max_tokens");
         const text = choice?.message?.content ?? "";
         if (!String(text).trim()) throw new OpenAICompatibleError("openai-compatible empty answer");

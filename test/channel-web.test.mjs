@@ -12,7 +12,7 @@ const brain = {
     if (/pessoa/.test(message.text)) {
       return { replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "pediu pessoa", in_hours: true, next_slot: null }], quick_replies: [], summary: "pediu pessoa", state: {} };
     }
-    return { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume.", "Eco: " + message.text + (message.buttonId ? " [" + message.buttonId + "]" : "")], actions: [], quick_replies: [{ id: "qr.precos", title: "Ver preços" }], summary: null, state: {} };
+    return { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume.", "Eco: " + message.text + (message.buttonId ? " [" + message.buttonId + "]" : "")], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} };
   },
 };
 const { server, port } = await startServer({ PORT: "0", CHATBOT_DATA_DIR: dir, OWNER_TOKEN: "tk" }, { brain, quiet: true });
@@ -43,11 +43,11 @@ test("chat round trip: new conversation, replies, quick replies, button click, p
   assert.match(d.conversationId, /^web:[0-9a-f-]{36}$/);
   assert.deepEqual(d.messages.map((m) => m.role), ["bot", "bot"]);
   assert.equal(d.messages[0].text, "Oi, eu sou o assistente virtual do Estúdio Lume.");
-  assert.deepEqual(d.quickReplies, [{ id: "qr.precos", title: "Ver preços" }]);
+  assert.deepEqual(d.quickReplies, [{ id: "qr.prices", title: "Ver preços" }]);
   assert.equal(d.mode, "bot");
 
-  const b = await (await post("/api/chat", { conversationId: d.conversationId, text: "Ver preços", buttonId: "qr.precos" })).json();
-  assert.equal(b.messages.at(-1).text, "Eco: Ver preços [qr.precos]");
+  const b = await (await post("/api/chat", { conversationId: d.conversationId, text: "Ver preços", buttonId: "qr.prices" })).json();
+  assert.equal(b.messages.at(-1).text, "Eco: Ver preços [qr.prices]");
 
   const g = await (await fetch(`${base}/api/chat?conversationId=${d.conversationId}&after=0`)).json();
   assert.deepEqual(g.messages.map((m) => m.role), ["customer", "bot", "bot", "customer", "bot", "bot"]);

@@ -18,20 +18,20 @@ const plus = (ms) => new Date(T0.getTime() + ms);
 test("personAsk: start, still waiting, then only a person", () => {
   const a = personAsk(null, { now: T0 });
   assert.equal(a.step, "start_wait");
-  assert.equal(Date.parse(a.pw.deadline) - T0.getTime(), PERSON_WAIT_MS);
-  assert.equal(personAsk(a.pw, { now: plus(60_000) }).step, "still_waiting");
-  assert.equal(personAsk(a.pw, { now: plus(PERSON_WAIT_MS + 1) }).step, "only_person");
+  assert.equal(Date.parse(a.wait.deadline) - T0.getTime(), PERSON_WAIT_MS);
+  assert.equal(personAsk(a.wait, { now: plus(60_000) }).step, "still_waiting");
+  assert.equal(personAsk(a.wait, { now: plus(PERSON_WAIT_MS + 1) }).step, "only_person");
   assert.equal(personAsk({ status: "unavailable", at: T0.toISOString() }, { now: T0 }).step, "only_person");
 });
 
 test("personWaitDue: pending, expired, or taken by the owner", () => {
-  const { pw } = personAsk(null, { now: T0 });
-  assert.equal(personWaitDue({ mode: "handoff_pending", personWait: pw }, plus(1000)), "pending");
-  assert.equal(personWaitDue({ mode: "handoff_pending", personWait: pw }, plus(PERSON_WAIT_MS)), "expired");
-  assert.equal(personWaitDue({ mode: "owner", personWait: pw }, plus(1000)), "taken");
+  const { wait } = personAsk(null, { now: T0 });
+  assert.equal(personWaitDue({ mode: "handoff_pending", personWait: wait }, plus(1000)), "pending");
+  assert.equal(personWaitDue({ mode: "handoff_pending", personWait: wait }, plus(PERSON_WAIT_MS)), "expired");
+  assert.equal(personWaitDue({ mode: "owner", personWait: wait }, plus(1000)), "taken");
   assert.equal(personWaitDue({ mode: "bot", personWait: null }, T0), "none");
-  assert.deepEqual(personWaitExpired(pw, { now: plus(PERSON_WAIT_MS) }).status, "unavailable");
-  assert.equal(personWaitAfterRelease(pw), null);
+  assert.deepEqual(personWaitExpired(wait, { now: plus(PERSON_WAIT_MS) }).status, "unavailable");
+  assert.equal(personWaitAfterRelease(wait), null);
 });
 
 function channel() {

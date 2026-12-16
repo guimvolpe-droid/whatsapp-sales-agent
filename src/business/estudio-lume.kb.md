@@ -16,11 +16,11 @@ Tudo neste arquivo é inventado para o repositório: empresa, preços, prazos e 
 ## Tabela
 - {{offer.reels-3.name}}: {{offer.reels-3.quantity}} vídeos de até {{offer.reels-3.max_seconds}} segundos por {{offer.reels-3.price}}.
 - {{offer.reels-6.name}}: {{offer.reels-6.quantity}} vídeos de até {{offer.reels-6.max_seconds}} segundos por {{offer.reels-6.price}}.
-- {{offer.institucional.name}}: 1 vídeo de até 2 minutos por {{offer.institucional.price}}.
-- Plano mensal: {{offer.plano-mensal.quantity}} vídeos de até 30 segundos por mês, {{offer.plano-mensal.price}} por mês. Sem fidelidade.
-- Adicionais: legenda em inglês, {{offer.legenda-en.price}} por vídeo. Imagens aéreas com drone, {{offer.drone.price}} por diária de gravação.
+- {{offer.corporate-video.name}}: 1 vídeo de até 2 minutos por {{offer.corporate-video.price}}.
+- Plano mensal: {{offer.monthly-plan.quantity}} vídeos de até 30 segundos por mês, {{offer.monthly-plan.price}} por mês. Sem fidelidade.
+- Adicionais: legenda em inglês, {{offer.english-subtitles.price}} por vídeo. Imagens aéreas com drone, {{offer.drone.price}} por diária de gravação.
 - Prazo dos reels e do plano mensal: {{offer.lead-reels.business_days}} dias úteis depois da gravação.
-- Prazo do vídeo institucional: {{offer.lead-institucional.business_days}} dias úteis depois da gravação.
+- Prazo do vídeo institucional: {{offer.lead-corporate-video.business_days}} dias úteis depois da gravação.
 - Pagamento: {{offer.payment_terms}}
 
 ## Regras

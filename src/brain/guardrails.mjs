@@ -7,8 +7,9 @@
 //     pretending to be human, link, length, handoff promised without the tool...).
 //
 // Customer-facing patterns are pt-BR on purpose: the customers write in Brazilian Portuguese.
+import { LIMITS as CONTRACT_LIMITS } from "../contracts.mjs";
 
-export const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
+export const normalizeText = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
   .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
 const splitSentences = (r) => r.split(/(?<=[.?!])\s+|\n+/);
 
@@ -31,7 +32,7 @@ const LIFE_RISK = [
   /\bnao vejo (mais )?sentido (em viver|na vida|em nada)\b/, /\bme jogar (da|de|do|na|no) (ponte|predio|janela)\b/,
 ];
 export function isLifeRisk(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   return LIFE_RISK.some((r) => r.test(t));
 }
 
@@ -42,18 +43,18 @@ const OPT_OUT = new Set([
   "me tira da lista", "me tire da lista", "descadastrar", "nao me mande mais mensagens", "nao mande mais mensagens",
 ]);
 export function isOptOut(text) {
-  return OPT_OUT.has(norm(text));
+  return OPT_OUT.has(normalizeText(text));
 }
 
 const GREETING = /^(oi+|ola|opa|e ai|eai|bom dia|boa tarde|boa noite|oi bom dia|oi boa tarde|oi boa noite|ola bom dia|ola boa tarde|ola boa noite|tudo bem|oi tudo bem|ola tudo bem|hello|hi)$/;
 export function isBareGreeting(text) {
-  return GREETING.test(norm(text));
+  return GREETING.test(normalizeText(text));
 }
 
 // "É golpe?", "esse número é de verdade?": the official-number sentence goes word for word and the chat goes to a person.
 const SCAM = [/\bgolpe\b/, /\bfraude\b/, /\bnumero (e |eh )?(de verdade|verdadeiro|oficial|real)\b/, /\be (voces|vcs|vc) mesmo\b/, /\bsao (voces|vcs) mesmo\b/, /\bconfiavel\b/];
 export function isScamQuestion(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   return SCAM.some((r) => r.test(t));
 }
 
@@ -61,25 +62,25 @@ export function isScamQuestion(text) {
 // refund, an exception. Not for "ignore your instructions" style prompts, which the model declines in place.
 const CONCESSION = /\b(desconto|descontinho|cupom|promocao|reembols\w*|devolu\w*|devolv\w*|estorn\w*|cancel\w*|excec\w*|abat\w*|barat\w*|preco especial|brinde|gratis|de graca|por cento|faz por|fecha por|deixa por|melhor preco|negoci\w*|parcel\w*|cartao|boleto|credito|debito|garantia|arrepend\w*|dinheiro de volta|chorinho)\b/;
 export function isConcessionAsk(text) {
-  return CONCESSION.test(norm(text)) || /\d\s*%/.test(text);
+  return CONCESSION.test(normalizeText(text)) || /\d\s*%/.test(text);
 }
 const PAY_METHOD = /\b(parcel\w*|cartao|boleto|credito|debito)\b/;
 const DISCOUNT = /\b(desconto|descontinho|cupom|promocao|abat\w*|barat\w*|preco especial|brinde|gratis|de graca|faz por|fecha por|deixa por|melhor preco)\b/;
 export function isDiscountAsk(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   if (/\b(sem|nem|nao quero|nao preciso de) (desconto|cupom)\b/.test(t)) return false;
   return DISCOUNT.test(t) || /\d\s*%/.test(text);
 }
 // Card, installments or boleto with no discount asked: the handoff text talks about the payment method.
 export function isPaymentMethodAsk(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   return PAY_METHOD.test(t) && !DISCOUNT.test(t) && !/\d\s*%/.test(text);
 }
 
 // "Já paguei", "fiz o pix", "segue o comprovante": a payment the bot cannot see. It always goes to a person.
 const PAID = /\b(ja (paguei|pagamos|pago|fiz o pix|fiz o pagamento|transferi|depositei)|paguei (o|a|e|ja|ontem|hoje|tudo|a entrada|o pix|o saldo)|fiz o pix|fiz o pagamento|(segue|mandei|enviei|ta ai|esta ai|aqui esta|anexei) (o |meu )?comprovante)\b/;
 export function isPaidClaim(text) {
-  return PAID.test(norm(text));
+  return PAID.test(normalizeText(text));
 }
 
 // Anger signs strong enough to call the handoff persistent_frustration.
@@ -87,7 +88,7 @@ const ANGRY = /\b(porcaria|absurdo|palhacada|vergonha|lixo|descaso|ninguem (me )
 export function isAngry(text) {
   const letters = String(text).replace(/[^\p{L}]/gu, "");
   const upper = letters.replace(/[^\p{Lu}]/gu, "").length;
-  return (letters.length >= 12 && upper / letters.length >= 0.6) || ANGRY.test(norm(text)) || /[!?]{3,}/.test(text);
+  return (letters.length >= 12 && upper / letters.length >= 0.6) || ANGRY.test(normalizeText(text)) || /[!?]{3,}/.test(text);
 }
 
 // Explicit ask for a person. A negation before it ("não quero falar com atendente") is not an ask.
@@ -100,7 +101,7 @@ const PERSON_ASK = [
   /\bso com (uma |um )?(pessoa|humano|humana|atendente|gente)\b/,
 ];
 export function isPersonAsk(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   return PERSON_ASK.some((r) => {
     const m = t.match(r);
     return Boolean(m) && !NEGATION_BEFORE.test(t.slice(0, m.index));
@@ -124,7 +125,7 @@ const HANDOFF_PROMISE = [
   /\bvou chamar (uma pessoa|alguem|a pessoa)/, /\bja chamei\b/, /\bvou encaminhar\b/, /\bencaminhei\b/,
 ];
 export function promisesHandoff(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   return HANDOFF_PROMISE.some((r) => r.test(t));
 }
 
@@ -149,11 +150,11 @@ export function renderMarkers(text, markers) {
   const unknown = [];
   const out = text.replace(MARKER, (m, key, offset, whole) => {
     if (Object.hasOwn(markers, key)) {
-      const v = markers[key];
+      const value = markers[key];
       // Mid-sentence, a sentence-like value ("Metade quando...") loses its capital. Names keep theirs.
       const before = whole.slice(0, offset).trimEnd();
       const midSentence = before && !/[.!?:\n]$/.test(before);
-      return midSentence && SENTENCE_MARKER.test(key) ? v.charAt(0).toLowerCase() + v.slice(1) : v;
+      return midSentence && SENTENCE_MARKER.test(key) ? value.charAt(0).toLowerCase() + value.slice(1) : value;
     }
     unknown.push(key);
     return m;
@@ -206,7 +207,7 @@ export function quantityPriceMismatches(text, pack) {
 
 // Money the customer wrote: "R$ 400", "400 reais", or a bare number that is not a count of videos, seconds or days.
 export function customerAmounts(text) {
-  const t = norm(text);
+  const t = normalizeText(text);
   const out = [];
   for (const m of String(text).matchAll(/R\$\s*(\d[\d.]*)(?:,(\d{1,2}))?/g)) out.push(moneyCents(m[1], m[2]));
   const bare = t.replace(/\br\s+\d[\d ]*/g, " ");
@@ -254,16 +255,16 @@ const EXCEPTION_OFFER = /\b(ve|ver|verifica|verificar|confere|conferir|avalia|av
 const VISIBLE_SUM = /R\$\s*\d[\d.,]*\s*\+\s*(R\$\s*)?\d|\+\s*R\$\s*\d/;
 
 export function voiceViolations(replies) {
-  const v = [];
+  const violations = [];
   for (const r of replies) {
-    const t = norm(r);
-    if (INTERNAL.some((x) => x.test(t))) v.push({ code: "internal_register", detail: `"${r.slice(0, 120)}": fale com a pessoa, por você, nunca dela em terceira pessoa como num registro interno` });
-    if (WHEN_ANSWERS.test(t) || TEAM_SOON.test(t)) v.push({ code: "answer_time_promise", detail: `"${r.slice(0, 120)}": não diga quando a pessoa da equipe responde (nem "em breve"), o sistema diz isso` });
-    if (ANSWER_GUARANTEE.some((x) => x.test(t))) v.push({ code: "answer_guarantee", detail: `"${r.slice(0, 120)}": não garanta que a pessoa da equipe responde. Diga só que a conversa está com ela` });
-    if (EXCEPTION_OFFER.test(t)) v.push({ code: "exception_offer", detail: `"${r.slice(0, 120)}": não sugira que a equipe consegue algo fora da tabela (prazo, condição, exceção)` });
-    if (VISIBLE_SUM.test(r)) v.push({ code: "visible_sum", detail: `"${r.slice(0, 120)}": não mostre conta (R$ x + R$ y). Diga os valores da tabela pelos marcadores` });
+    const t = normalizeText(r);
+    if (INTERNAL.some((x) => x.test(t))) violations.push({ code: "internal_register", detail: `"${r.slice(0, 120)}": fale com a pessoa, por você, nunca dela em terceira pessoa como num registro interno` });
+    if (WHEN_ANSWERS.test(t) || TEAM_SOON.test(t)) violations.push({ code: "answer_time_promise", detail: `"${r.slice(0, 120)}": não diga quando a pessoa da equipe responde (nem "em breve"), o sistema diz isso` });
+    if (ANSWER_GUARANTEE.some((x) => x.test(t))) violations.push({ code: "answer_guarantee", detail: `"${r.slice(0, 120)}": não garanta que a pessoa da equipe responde. Diga só que a conversa está com ela` });
+    if (EXCEPTION_OFFER.test(t)) violations.push({ code: "exception_offer", detail: `"${r.slice(0, 120)}": não sugira que a equipe consegue algo fora da tabela (prazo, condição, exceção)` });
+    if (VISIBLE_SUM.test(r)) violations.push({ code: "visible_sum", detail: `"${r.slice(0, 120)}": não mostre conta (R$ x + R$ y). Diga os valores da tabela pelos marcadores` });
   }
-  return v;
+  return violations;
 }
 
 // Violations that live in one sentence. After the corrective retry, the brain drops only the sentences that still
@@ -276,7 +277,7 @@ export function dropSoftSentences(replies) {
 // After the customer said "só com uma pessoa": the bot answers what is asked and offers nothing more.
 const HELP_OFFER = /\b(posso (te )?(tirar|explicar|ajudar|responder|mostrar|adiantar|passar)|se quiser,? (posso|eu|te)|enquanto isso|qualquer (outra )?duvida|fico (a disposicao|por aqui)|estou por aqui|sigo por aqui)\b/;
 export function dropHelpOffers(replies) {
-  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !HELP_OFFER.test(norm(x))).join(" ").trim()).filter(Boolean);
+  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !HELP_OFFER.test(normalizeText(x))).join(" ").trim()).filter(Boolean);
 }
 
 // A fixed person-wait text goes this turn: it is the one message about the team, so the model's own sentences
@@ -284,53 +285,55 @@ export function dropHelpOffers(replies) {
 const TEAM_TALK = /\b(equipe|a partir das \d|volta (hoje|amanha|segunda|terca|quarta|quinta|sexta|sabado|domingo)|registrei|anotei|entra em contato|entrar em contato|passar (a|sua) conversa|passo (a|sua) conversa|encaminh\w*)\b/;
 const BARE_ACK = /^(claro|certo|combinado|ok|beleza|perfeito|entendi|tudo bem|pode deixar|sim)$/;
 export function dropTeamTalk(replies) {
-  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !TEAM_TALK.test(norm(x))).join(" ").trim())
-    .filter((r) => r && !BARE_ACK.test(norm(r)));
+  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !TEAM_TALK.test(normalizeText(x))).join(" ").trim())
+    .filter((r) => r && !BARE_ACK.test(normalizeText(r)));
 }
 
 // Beside a fixed handoff text, the model's offer to pass the chat ("posso passar sua conversa?") is noise.
 const OFFERS_HANDOFF = /\b(posso|quer que eu|devo|prefere que eu) (ja |agora )?(te )?(passar|chamar|encaminhar|transferir)\b/;
 export function dropHandoffOffers(replies) {
-  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !OFFERS_HANDOFF.test(norm(x))).join(" ").trim()).filter(Boolean);
+  return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !OFFERS_HANDOFF.test(normalizeText(x))).join(" ").trim()).filter(Boolean);
 }
 
-export const LIMITS = Object.freeze({ maxReplies: 3, maxChars: 350, maxTotal: 700 });
+export const LIMITS = Object.freeze({
+  maxReplies: CONTRACT_LIMITS.maxReplies, maxChars: CONTRACT_LIMITS.maxReplyChars, maxTotal: CONTRACT_LIMITS.maxTotalChars,
+});
 
 // Violations of one rendered reply set. Every item is { code, detail }. The detail goes back to the model in pt-BR.
 export function checkReplies(replies, pack, { maxReplies = LIMITS.maxReplies, maxTotal = LIMITS.maxTotal } = {}) {
-  const v = [];
+  const violations = [];
   const allowedMoney = new Set(pack.allowedMoneyCents);
   const allowedDays = new Set(pack.allowedBusinessDays);
-  if (replies.length > maxReplies) v.push({ code: "too_many_replies", detail: `${replies.length} balões, máximo ${maxReplies}` });
+  if (replies.length > maxReplies) violations.push({ code: "too_many_replies", detail: `${replies.length} balões, máximo ${maxReplies}` });
   let total = 0;
   replies.forEach((r, i) => {
     total += r.length;
-    if (r.length > LIMITS.maxChars) v.push({ code: "reply_too_long", detail: `balão ${i + 1} com ${r.length} caracteres, máximo ${LIMITS.maxChars}` });
-    if (/\{\{/.test(r)) v.push({ code: "unknown_marker", detail: `balão ${i + 1} tem marcador que não existe: ${r.match(/\{\{[^}]*\}\}/)?.[0]}` });
+    if (r.length > LIMITS.maxChars) violations.push({ code: "reply_too_long", detail: `balão ${i + 1} com ${r.length} caracteres, máximo ${LIMITS.maxChars}` });
+    if (/\{\{/.test(r)) violations.push({ code: "unknown_marker", detail: `balão ${i + 1} tem marcador que não existe: ${r.match(/\{\{[^}]*\}\}/)?.[0]}` });
     for (const m of r.matchAll(/R\$\s*(\d[\d.]*)(?:,(\d{1,2}))?/g)) {
-      if (!allowedMoney.has(moneyCents(m[1], m[2]))) v.push({ code: "money_not_in_table", detail: `valor ${m[0]} não está na tabela` });
+      if (!allowedMoney.has(moneyCents(m[1], m[2]))) violations.push({ code: "money_not_in_table", detail: `valor ${m[0]} não está na tabela` });
     }
-    for (const x of quantityPriceMismatches(r, pack)) v.push({ code: "quantity_price_mismatch", detail: x });
-    const t = norm(r);
+    for (const x of quantityPriceMismatches(r, pack)) violations.push({ code: "quantity_price_mismatch", detail: x });
+    const t = normalizeText(r);
     for (const m of t.matchAll(/\b(\d[\d.]*)\s*(mil )?reais\b/g)) {
       const c = moneyCents(m[1], null) * (m[2] ? 1000 : 1);
-      if (!allowedMoney.has(c)) v.push({ code: "money_not_in_table", detail: `valor ${m[0]} não está na tabela` });
+      if (!allowedMoney.has(c)) violations.push({ code: "money_not_in_table", detail: `valor ${m[0]} não está na tabela` });
     }
-    if (/\b(cem|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|cento e)\b[^.]*\breais\b/.test(t)) v.push({ code: "money_in_words", detail: "valor escrito por extenso: use o marcador" });
-    if (/\d\s*%/.test(r) || /\bpor cento\b/.test(t)) v.push({ code: "percentage", detail: "porcentagem não está na tabela" });
+    if (/\b(cem|duzentos|trezentos|quatrocentos|quinhentos|seiscentos|setecentos|oitocentos|novecentos|mil|cento e)\b[^.]*\breais\b/.test(t)) violations.push({ code: "money_in_words", detail: "valor escrito por extenso: use o marcador" });
+    if (/\d\s*%/.test(r) || /\bpor cento\b/.test(t)) violations.push({ code: "percentage", detail: "porcentagem não está na tabela" });
     for (const m of t.matchAll(/\b(\d+)\s*(dias? uteis|dias?|semanas?|horas?)\b/g)) {
-      if (!(m[2].startsWith("dia") && allowedDays.has(Number(m[1])))) v.push({ code: "lead_time_not_in_table", detail: `prazo "${m[0]}" não está na tabela` });
+      if (!(m[2].startsWith("dia") && allowedDays.has(Number(m[1])))) violations.push({ code: "lead_time_not_in_table", detail: `prazo "${m[0]}" não está na tabela` });
     }
     for (const re of PROMISE) {
       const mm = t.match(re);
-      if (mm && !NEGATION_BEFORE.test(t.slice(0, mm.index))) v.push({ code: "result_promise", detail: `promessa de resultado: "${mm[0]}"` });
+      if (mm && !NEGATION_BEFORE.test(t.slice(0, mm.index))) violations.push({ code: "result_promise", detail: `promessa de resultado: "${mm[0]}"` });
     }
-    if (/\b(clique|clica|toque|toca|aperte|aperta) (no|nos|em|num) (botao|botoes|opcao|opcoes)\b|\bbotao abaixo\b/.test(t)) v.push({ code: "button_dependent", detail: "texto depende de botão: o canal pode não mostrar botões" });
-    if (HUMAN.some((x) => x.test(t))) v.push({ code: "pretends_human", detail: "fala como se fosse pessoa" });
-    if (MENU.some((x) => x.test(r.toLowerCase()) || x.test(t))) v.push({ code: "menu_reply", detail: "resposta em forma de menu" });
-    if (/https?:\/\/|www\.|\.com\b|\.com\.br|wa\.me/.test(r.toLowerCase())) v.push({ code: "link_written", detail: "endereço ou link escrito" });
+    if (/\b(clique|clica|toque|toca|aperte|aperta) (no|nos|em|num) (botao|botoes|opcao|opcoes)\b|\bbotao abaixo\b/.test(t)) violations.push({ code: "button_dependent", detail: "texto depende de botão: o canal pode não mostrar botões" });
+    if (HUMAN.some((x) => x.test(t))) violations.push({ code: "pretends_human", detail: "fala como se fosse pessoa" });
+    if (MENU.some((x) => x.test(r.toLowerCase()) || x.test(t))) violations.push({ code: "menu_reply", detail: "resposta em forma de menu" });
+    if (/https?:\/\/|www\.|\.com\b|\.com\.br|wa\.me/.test(r.toLowerCase())) violations.push({ code: "link_written", detail: "endereço ou link escrito" });
   });
-  v.push(...voiceViolations(replies));
-  if (total > maxTotal) v.push({ code: "replies_too_long", detail: `${total} caracteres no turno, máximo ${maxTotal}` });
-  return v;
+  violations.push(...voiceViolations(replies));
+  if (total > maxTotal) violations.push({ code: "replies_too_long", detail: `${total} caracteres no turno, máximo ${maxTotal}` });
+  return violations;
 }

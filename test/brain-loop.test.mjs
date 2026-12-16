@@ -13,7 +13,7 @@ const SATURDAY_NIGHT = () => new Date("2026-12-12T23:30:00Z");
 
 const input = (text, extra = {}) => ({
   conversationId: "web:00000000-0000-4000-8000-000000000001", channel: "web", isNewConversation: false,
-  history: [{ role: "customer", text: "oi", at: "2026-12-08T13:59:00Z" }, { role: "bot", text: pack.texts.intro_without_referral, at: "2026-12-08T13:59:01Z" }],
+  history: [{ role: "customer", text: "oi", at: "2026-12-08T13:59:00Z" }, { role: "bot", text: pack.texts.greeting_reply, at: "2026-12-08T13:59:01Z" }],
   summary: null, state: { introduced: true }, message: { text, at: "2026-12-08T14:00:00Z", kind: "text", referral: null, buttonId: null }, ...extra,
 });
 
@@ -32,15 +32,15 @@ test("markers are rendered by code from the table, and the output honors the con
 
 test("lookup_offer is a tool step: the table goes back to the model, which then answers", async () => {
   const { brain, provider } = brainWith([
-    out([], [{ name: "lookup_offer", args: { id: "institucional" } }]),
-    out(["O {{offer.institucional.name}} sai por {{offer.institucional.price}}."]),
+    out([], [{ name: "lookup_offer", args: { id: "corporate-video" } }]),
+    out(["O {{offer.corporate-video.name}} sai por {{offer.corporate-video.price}}."]),
   ]);
   const r = await brain.reply(input("e o institucional?"));
   assert.deepEqual(r.replies, ["O Vídeo institucional sai por R$ 2.400."]);
   assert.equal(r.meta.lookups, 1);
   const toolResult = provider.calls[1].messages.at(-1).content;
   assert.match(toolResult, /^Resultado de lookup_offer/);
-  assert.match(toolResult, /"institucional"/);
+  assert.match(toolResult, /"corporate-video"/);
 });
 
 test("a price not in the table is refused and corrected in one retry; the invented price never reaches the customer", async () => {
@@ -191,7 +191,7 @@ test("a valid card number gets the alert; any other long number is masked before
 test("first answer: the fixed intro goes first and the model's greeting is not repeated", async () => {
   const { brain } = brainWith([out(["Oi! O {{offer.reels-3.name}} sai por {{offer.reels-3.price}}."])]);
   const r = await brain.reply({ ...input("quanto custa?"), history: [], state: null, isNewConversation: true });
-  assert.equal(r.replies[0], pack.texts.intro_with_referral);
+  assert.equal(r.replies[0], pack.texts.intro);
   assert.equal(r.replies[1], "O Pacote Reels 3 sai por R$ 690.");
 });
 
@@ -199,7 +199,7 @@ test("prelude gives the intro before the model runs, and reply() does not send i
   const { brain } = brainWith([out(["O {{offer.reels-3.name}} sai por {{offer.reels-3.price}}."])]);
   const base = { ...input("quanto custa?"), history: [], state: null, isNewConversation: true };
   const pre = await brain.prelude(base);
-  assert.deepEqual(pre, [pack.texts.intro_with_referral]);
+  assert.deepEqual(pre, [pack.texts.intro]);
   assert.deepEqual(await brain.prelude({ ...base, message: { ...base.message, text: "oi" } }), [], "a bare greeting is answered by code anyway");
   const r = await brain.reply({ ...base, history: [{ role: "bot", text: pre[0], at: "2026-12-08T14:00:00Z" }] });
   assert.deepEqual(r.replies, ["O Pacote Reels 3 sai por R$ 690."]);

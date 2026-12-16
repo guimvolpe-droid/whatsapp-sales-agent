@@ -12,17 +12,17 @@ export function normalize(body) {
   return [{ type: "ignored", provider: null, reason: "unknown_format" }];
 }
 
-export const digits = (p) => String(p ?? "").replace(/\D+/g, "");
+export const digits = (value) => String(value ?? "").replace(/\D+/g, "");
 
 export function normalizeMeta(body) {
   const out = [];
   for (const entry of body.entry || []) {
     for (const change of entry.changes || []) {
-      const v = change.value || {};
+      const value = change.value || {};
       if (change.field === "messages") {
-        for (const m of v.messages || []) {
-          const contact = (v.contacts || []).find((c) => digits(c.wa_id) === digits(m.from));
-          const ev = {
+        for (const m of value.messages || []) {
+          const contact = (value.contacts || []).find((c) => digits(c.wa_id) === digits(m.from));
+          const event = {
             type: "inbound",
             provider: "meta",
             messageId: m.id,
@@ -30,21 +30,21 @@ export function normalizeMeta(body) {
             name: contact?.profile?.name || null,
             at: m.timestamp ? new Date(Number(m.timestamp) * 1000).toISOString() : null,
             referral: referral(m.referral),
-            phoneNumberId: v.metadata?.phone_number_id || null,
+            phoneNumberId: value.metadata?.phone_number_id || null,
             ...content(m),
           };
-          out.push(ev.kind === "ignored" ? { type: "ignored", provider: "meta", reason: m.type, messageId: m.id } : ev);
+          out.push(event.kind === "ignored" ? { type: "ignored", provider: "meta", reason: m.type, messageId: m.id } : event);
         }
-        for (const s of v.statuses || []) out.push({ type: "status", provider: "meta", messageId: s.id, status: s.status, to: digits(s.recipient_id) });
+        for (const status of value.statuses || []) out.push({ type: "status", provider: "meta", messageId: status.id, status: status.status, to: digits(status.recipient_id) });
       } else if (change.field === "smb_message_echoes") {
-        for (const e of v.message_echoes || []) {
+        for (const echo of value.message_echoes || []) {
           out.push({
             type: "owner_echo",
             provider: "meta",
-            messageId: e.id,
-            to: digits(e.to),
-            at: e.timestamp ? new Date(Number(e.timestamp) * 1000).toISOString() : null,
-            text: content(e).text ?? null,
+            messageId: echo.id,
+            to: digits(echo.to),
+            at: echo.timestamp ? new Date(Number(echo.timestamp) * 1000).toISOString() : null,
+            text: content(echo).text ?? null,
           });
         }
       } else {
@@ -56,9 +56,9 @@ export function normalizeMeta(body) {
 }
 
 // Click-to-WhatsApp ad referral -> the contract's { source, ref }, plus the ad headline.
-function referral(r) {
-  if (!r || typeof r !== "object") return null;
-  return { source: r.source_type || "unknown", ref: r.source_id || r.source_url || r.ctwa_clid || null, headline: r.headline || null };
+function referral(raw) {
+  if (!raw || typeof raw !== "object") return null;
+  return { source: raw.source_type || "unknown", ref: raw.source_id || raw.source_url || raw.ctwa_clid || null, headline: raw.headline || null };
 }
 
 function content(m) {
@@ -66,8 +66,8 @@ function content(m) {
     case "text":
       return { kind: "text", text: m.text?.body ?? "" };
     case "interactive": {
-      const r = m.interactive?.button_reply || m.interactive?.list_reply;
-      return r ? { kind: "button", text: r.title ?? "", buttonId: r.id ?? null } : { kind: "unsupported", text: "", media: "interactive" };
+      const reply = m.interactive?.button_reply || m.interactive?.list_reply;
+      return reply ? { kind: "button", text: reply.title ?? "", buttonId: reply.id ?? null } : { kind: "unsupported", text: "", media: "interactive" };
     }
     case "button": // quick reply of a template
       return { kind: "button", text: m.button?.text ?? "", buttonId: m.button?.payload ?? null };

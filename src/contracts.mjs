@@ -90,81 +90,81 @@ const isIso = (v) => isStr(v) && !Number.isNaN(Date.parse(v));
 
 /** @returns {string[]} errors, empty when valid */
 export function validateReplyInput(input) {
-  const e = [];
+  const errors = [];
   if (!isObj(input)) return ["input: not an object"];
-  if (!isStr(input.conversationId) || !/^(web|wa):.+/.test(input.conversationId)) e.push("conversationId: expected web:<id> or wa:<id>");
-  if (!CHANNELS.includes(input.channel)) e.push("channel: not in " + CHANNELS.join("|"));
-  if (typeof input.isNewConversation !== "boolean") e.push("isNewConversation: boolean");
-  if (!Array.isArray(input.history)) e.push("history: array");
+  if (!isStr(input.conversationId) || !/^(web|wa):.+/.test(input.conversationId)) errors.push("conversationId: expected web:<id> or wa:<id>");
+  if (!CHANNELS.includes(input.channel)) errors.push("channel: not in " + CHANNELS.join("|"));
+  if (typeof input.isNewConversation !== "boolean") errors.push("isNewConversation: boolean");
+  if (!Array.isArray(input.history)) errors.push("history: array");
   else
     input.history.forEach((h, i) => {
-      if (!ROLES.includes(h?.role)) e.push(`history[${i}].role: not in ${ROLES.join("|")}`);
-      if (!isStr(h?.text)) e.push(`history[${i}].text: string`);
+      if (!ROLES.includes(h?.role)) errors.push(`history[${i}].role: not in ${ROLES.join("|")}`);
+      if (!isStr(h?.text)) errors.push(`history[${i}].text: string`);
     });
-  if (input.summary !== null && !isStr(input.summary)) e.push("summary: string or null");
-  if (input.state !== null && !isObj(input.state)) e.push("state: object or null");
-  if (input.handoff !== null && input.handoff !== undefined && !isObj(input.handoff)) e.push("handoff: object or null");
-  const m = input.message;
-  if (!isObj(m)) e.push("message: object");
+  if (input.summary !== null && !isStr(input.summary)) errors.push("summary: string or null");
+  if (input.state !== null && !isObj(input.state)) errors.push("state: object or null");
+  if (input.handoff !== null && input.handoff !== undefined && !isObj(input.handoff)) errors.push("handoff: object or null");
+  const message = input.message;
+  if (!isObj(message)) errors.push("message: object");
   else {
-    if (!isStr(m.text)) e.push("message.text: string");
-    if (!isIso(m.at)) e.push("message.at: ISO date");
-    if (!MESSAGE_KINDS.includes(m.kind)) e.push("message.kind: not in " + MESSAGE_KINDS.join("|"));
-    if (m.kind === "button" && (!isStr(m.buttonId) || !m.buttonId)) e.push("message.buttonId: required when kind is button");
-    else if (m.buttonId !== null && m.buttonId !== undefined && !isStr(m.buttonId)) e.push("message.buttonId: string or null");
+    if (!isStr(message.text)) errors.push("message.text: string");
+    if (!isIso(message.at)) errors.push("message.at: ISO date");
+    if (!MESSAGE_KINDS.includes(message.kind)) errors.push("message.kind: not in " + MESSAGE_KINDS.join("|"));
+    if (message.kind === "button" && (!isStr(message.buttonId) || !message.buttonId)) errors.push("message.buttonId: required when kind is button");
+    else if (message.buttonId !== null && message.buttonId !== undefined && !isStr(message.buttonId)) errors.push("message.buttonId: string or null");
   }
-  return e;
+  return errors;
 }
 
 /** @returns {string[]} errors, empty when valid */
 export function validateReplyOutput(out) {
-  const e = [];
+  const errors = [];
   if (!isObj(out)) return ["output: not an object"];
-  if (!Array.isArray(out.replies)) e.push("replies: array");
+  if (!Array.isArray(out.replies)) errors.push("replies: array");
   else {
-    if (out.replies.length > LIMITS.maxReplies) e.push(`replies: more than ${LIMITS.maxReplies}`);
+    if (out.replies.length > LIMITS.maxReplies) errors.push(`replies: more than ${LIMITS.maxReplies}`);
     let total = 0;
     out.replies.forEach((r, i) => {
-      if (!isStr(r) || !r.trim()) e.push(`replies[${i}]: non-empty string`);
+      if (!isStr(r) || !r.trim()) errors.push(`replies[${i}]: non-empty string`);
       else {
         total += r.length;
-        if (r.length > LIMITS.maxReplyChars) e.push(`replies[${i}]: over ${LIMITS.maxReplyChars} chars`);
-        if (/\{\{[^}]*\}\}/.test(r)) e.push(`replies[${i}]: unresolved marker`);
+        if (r.length > LIMITS.maxReplyChars) errors.push(`replies[${i}]: over ${LIMITS.maxReplyChars} chars`);
+        if (/\{\{[^}]*\}\}/.test(r)) errors.push(`replies[${i}]: unresolved marker`);
       }
     });
-    if (total > LIMITS.maxTotalChars) e.push(`replies: over ${LIMITS.maxTotalChars} chars in total`);
+    if (total > LIMITS.maxTotalChars) errors.push(`replies: over ${LIMITS.maxTotalChars} chars in total`);
   }
-  if (!Array.isArray(out.actions)) e.push("actions: array");
+  if (!Array.isArray(out.actions)) errors.push("actions: array");
   else
     out.actions.forEach((a, i) => {
-      if (!ACTION_TYPES.includes(a?.type)) return e.push(`actions[${i}].type: not in ${ACTION_TYPES.join("|")}`);
+      if (!ACTION_TYPES.includes(a?.type)) return errors.push(`actions[${i}].type: not in ${ACTION_TYPES.join("|")}`);
       if (a.type === "handoff_to_human") {
-        if (!HANDOFF_REASONS.includes(a.reason)) e.push(`actions[${i}].reason: not in the closed list`);
-        if (!isStr(a.summary) || !a.summary.trim()) e.push(`actions[${i}].summary: non-empty string`);
-        else if (a.summary.length > LIMITS.maxHandoffSummary) e.push(`actions[${i}].summary: over ${LIMITS.maxHandoffSummary} chars`);
-        if (typeof a.in_hours !== "boolean") e.push(`actions[${i}].in_hours: boolean`);
-        if (a.next_slot !== null && a.next_slot !== undefined && !isStr(a.next_slot)) e.push(`actions[${i}].next_slot: string or null`);
-        if (a.wait_ms !== undefined && !(Number.isFinite(a.wait_ms) && a.wait_ms > 0 && a.reason === "asked_for_person")) e.push(`actions[${i}].wait_ms: positive number, only with asked_for_person`);
+        if (!HANDOFF_REASONS.includes(a.reason)) errors.push(`actions[${i}].reason: not in the closed list`);
+        if (!isStr(a.summary) || !a.summary.trim()) errors.push(`actions[${i}].summary: non-empty string`);
+        else if (a.summary.length > LIMITS.maxHandoffSummary) errors.push(`actions[${i}].summary: over ${LIMITS.maxHandoffSummary} chars`);
+        if (typeof a.in_hours !== "boolean") errors.push(`actions[${i}].in_hours: boolean`);
+        if (a.next_slot !== null && a.next_slot !== undefined && !isStr(a.next_slot)) errors.push(`actions[${i}].next_slot: string or null`);
+        if (a.wait_ms !== undefined && !(Number.isFinite(a.wait_ms) && a.wait_ms > 0 && a.reason === "asked_for_person")) errors.push(`actions[${i}].wait_ms: positive number, only with asked_for_person`);
       }
       if (a.type === "register_interest") {
-        if (!isStr(a.product) || !a.product) e.push(`actions[${i}].product: non-empty string`);
-        if (a.note !== null && a.note !== undefined && !isStr(a.note)) e.push(`actions[${i}].note: string or null`);
+        if (!isStr(a.product) || !a.product) errors.push(`actions[${i}].product: non-empty string`);
+        if (a.note !== null && a.note !== undefined && !isStr(a.note)) errors.push(`actions[${i}].note: string or null`);
       }
     });
-  const qr = out.quick_replies;
-  if (!Array.isArray(qr)) e.push("quick_replies: array, empty when there are no buttons");
+  const quickReplies = out.quick_replies;
+  if (!Array.isArray(quickReplies)) errors.push("quick_replies: array, empty when there are no buttons");
   else {
-    if (qr.length > LIMITS.maxQuickReplies) e.push(`quick_replies: more than ${LIMITS.maxQuickReplies}`);
+    if (quickReplies.length > LIMITS.maxQuickReplies) errors.push(`quick_replies: more than ${LIMITS.maxQuickReplies}`);
     const ids = new Set();
-    qr.forEach((q, i) => {
-      if (!isStr(q?.id) || !q.id) e.push(`quick_replies[${i}].id: non-empty string`);
-      else if (ids.has(q.id)) e.push(`quick_replies[${i}].id: repeated`);
+    quickReplies.forEach((q, i) => {
+      if (!isStr(q?.id) || !q.id) errors.push(`quick_replies[${i}].id: non-empty string`);
+      else if (ids.has(q.id)) errors.push(`quick_replies[${i}].id: repeated`);
       else ids.add(q.id);
-      if (!isStr(q?.title) || !q.title.trim()) e.push(`quick_replies[${i}].title: non-empty string`);
-      else if (q.title.length > LIMITS.maxQuickReplyTitle) e.push(`quick_replies[${i}].title: over ${LIMITS.maxQuickReplyTitle} chars`);
+      if (!isStr(q?.title) || !q.title.trim()) errors.push(`quick_replies[${i}].title: non-empty string`);
+      else if (q.title.length > LIMITS.maxQuickReplyTitle) errors.push(`quick_replies[${i}].title: over ${LIMITS.maxQuickReplyTitle} chars`);
     });
   }
-  if (out.summary !== null && !isStr(out.summary)) e.push("summary: string or null, always present");
-  if (!isObj(out.state)) e.push("state: object");
-  return e;
+  if (out.summary !== null && !isStr(out.summary)) errors.push("summary: string or null, always present");
+  if (!isObj(out.state)) errors.push("state: object");
+  return errors;
 }

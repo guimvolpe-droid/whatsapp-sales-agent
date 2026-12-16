@@ -20,61 +20,61 @@ export function wallClock(date, timezone) {
     hour: "2-digit", minute: "2-digit", weekday: "short", hourCycle: "h23",
   }).formatToParts(date);
   const get = (t) => parts.find((p) => p.type === t)?.value;
-  const wd = get("weekday").toLowerCase().slice(0, 3);
+  const weekday = get("weekday").toLowerCase().slice(0, 3);
   return {
     year: Number(get("year")), month: Number(get("month")), day: Number(get("day")),
     hour: Number(get("hour")), minute: Number(get("minute")),
-    dow: DAY_KEYS.indexOf(wd),
+    dow: DAY_KEYS.indexOf(weekday),
   };
 }
 
 const pad = (n) => String(n).padStart(2, "0");
-const ymd = (w) => `${w.year}-${pad(w.month)}-${pad(w.day)}`;
-const hm = (w) => `${pad(w.hour)}:${pad(w.minute)}`;
+const isoDate = (wall) => `${wall.year}-${pad(wall.month)}-${pad(wall.day)}`;
+const hourMinute = (wall) => `${pad(wall.hour)}:${pad(wall.minute)}`;
 
-function isWorkday(w, cfg) {
-  return cfg.weekdays.includes(DAY_KEYS[w.dow]) && !(cfg.holidays ?? []).includes(ymd(w));
+function isWorkday(wall, config) {
+  return config.weekdays.includes(DAY_KEYS[wall.dow]) && !(config.holidays ?? []).includes(isoDate(wall));
 }
 
-export function isOwnerHours(date, cfg = DEFAULT_HOURS) {
-  const w = wallClock(date, cfg.timezone);
-  return isWorkday(w, cfg) && hm(w) >= cfg.start && hm(w) < cfg.end;
+export function isOwnerHours(date, config = DEFAULT_HOURS) {
+  const wall = wallClock(date, config.timezone);
+  return isWorkday(wall, config) && hourMinute(wall) >= config.start && hourMinute(wall) < config.end;
 }
 
 // Calendar day arithmetic on a wall date (no time zone involved).
-function addDays(w, n) {
-  const d = new Date(Date.UTC(w.year, w.month - 1, w.day + n));
-  return { year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(), dow: d.getUTCDay(), hour: 0, minute: 0 };
+function addDays(wall, n) {
+  const date = new Date(Date.UTC(wall.year, wall.month - 1, wall.day + n));
+  return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate(), dow: date.getUTCDay(), hour: 0, minute: 0 };
 }
 
 // Next opening of the owner's hours, worded for the customer, e.g.
 // "hoje, a partir das 9h", "amanhã, terça-feira, a partir das 9h",
 // "na segunda-feira, 14/12, a partir das 9h". Null when inside the hours.
-export function nextSlot(date, cfg = DEFAULT_HOURS) {
-  const now = wallClock(date, cfg.timezone);
-  const startH = `${Number(cfg.start.slice(0, 2))}h${cfg.start.slice(3) === "00" ? "" : cfg.start.slice(3)}`;
-  if (isWorkday(now, cfg) && hm(now) >= cfg.start && hm(now) < cfg.end) return null;
-  if (isWorkday(now, cfg) && hm(now) < cfg.start) return { when: "today", text: `hoje, a partir das ${startH}` };
-  let n = 1;
-  let d = addDays(now, n);
-  while (!isWorkday(d, cfg)) d = addDays(now, ++n);
-  const name = DAY_NAMES[d.dow];
-  const article = d.dow === 0 || d.dow === 6 ? "no" : "na";
-  if (n === 1) return { when: "tomorrow", text: `amanhã, ${name}, a partir das ${startH}` };
-  return { when: "later", text: `${article} ${name}, ${pad(d.day)}/${pad(d.month)}, a partir das ${startH}` };
+export function nextSlot(date, config = DEFAULT_HOURS) {
+  const now = wallClock(date, config.timezone);
+  const startLabel = `${Number(config.start.slice(0, 2))}h${config.start.slice(3) === "00" ? "" : config.start.slice(3)}`;
+  if (isWorkday(now, config) && hourMinute(now) >= config.start && hourMinute(now) < config.end) return null;
+  if (isWorkday(now, config) && hourMinute(now) < config.start) return { when: "today", text: `hoje, a partir das ${startLabel}` };
+  let daysAhead = 1;
+  let day = addDays(now, daysAhead);
+  while (!isWorkday(day, config)) day = addDays(now, ++daysAhead);
+  const name = DAY_NAMES[day.dow];
+  const article = day.dow === 0 || day.dow === 6 ? "no" : "na";
+  if (daysAhead === 1) return { when: "tomorrow", text: `amanhã, ${name}, a partir das ${startLabel}` };
+  return { when: "later", text: `${article} ${name}, ${pad(day.day)}/${pad(day.month)}, a partir das ${startLabel}` };
 }
 
 // Wall time line for the prompt, e.g. "segunda-feira, 07/12/2026, 19:45 (horário de Brasília)".
-export function nowLine(date, cfg = DEFAULT_HOURS) {
-  const w = wallClock(date, cfg.timezone);
-  return `${DAY_NAMES[w.dow]}, ${pad(w.day)}/${pad(w.month)}/${w.year}, ${hm(w)} (horário de Brasília)`;
+export function nowLine(date, config = DEFAULT_HOURS) {
+  const wall = wallClock(date, config.timezone);
+  return `${DAY_NAMES[wall.dow]}, ${pad(wall.day)}/${pad(wall.month)}/${wall.year}, ${hourMinute(wall)} (horário de Brasília)`;
 }
 
 // Sentence appended to any handoff text out of the owner's hours, empty inside them. Shared with the channel's own
 // error text, so every handoff the customer reads says when the person answers, in the same words.
-export function ownerHoursSentence(date, cfg = DEFAULT_HOURS) {
-  const slot = nextSlot(date, cfg);
+export function ownerHoursSentence(date, config = DEFAULT_HOURS) {
+  const slot = nextSlot(date, config);
   if (!slot) return "";
   const when = slot.when === "today" ? slot.text : `no próximo dia útil, ${slot.text}`;
-  return `O atendimento de pessoas é ${cfg.label}, e ela responde ${when}.`;
+  return `O atendimento de pessoas é ${config.label}, e ela responde ${when}.`;
 }

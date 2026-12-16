@@ -9,9 +9,9 @@
 //
 // The webhook answers 200 right away and processes in the background (the Cloud API retries slow answers).
 // Retries are safe: every inbound id goes through the idempotency store.
-import { normalize } from "./normalize.mjs";
+import { normalize, digits } from "./normalize.mjs";
 import { verifyMeta, safeEqual } from "./signature.mjs";
-import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver } from "../conversation.mjs";
+import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver, logId } from "../conversation.mjs";
 
 export const OWNER_COMMAND_TEXTS = {
   released: (p) => `Conversa com +${p} devolvida ao bot.`,
@@ -25,62 +25,60 @@ export function createWhatsAppWebhook(deps) {
   const env = deps.env || {};
   const defer = deps.defer || ((p) => p.catch((err) => deps.log?.("wa_bg_error", { error: String(err?.stack || err) })));
   const allow = allowList(env);
-  const owner = String(env.OWNER_PHONE || "").replace(/\D+/g, "");
+  const ownerPhone = digits(env.OWNER_PHONE);
 
-  async function processEvent(ev) {
-    if (ev.type === "owner_echo") {
-      if (!ev.to) return { ev: ev.type, skipped: "no_to" };
-      await handleOwnerMessage(deps, { conversationId: "wa:" + ev.to, channel: "whatsapp", text: ev.text, messageId: ev.messageId, at: ev.at });
-      return { ev: ev.type, to: ev.to };
+  async function processEvent(event) {
+    if (event.type === "owner_echo") {
+      if (!event.to) return { event: event.type, skipped: "no_to" };
+      await handleOwnerMessage(deps, { conversationId: "wa:" + event.to, channel: "whatsapp", text: event.text, messageId: event.messageId, at: event.at });
+      return { event: event.type, to: event.to };
     }
-    if (ev.type !== "inbound") return { ev: ev.type };
+    if (event.type !== "inbound") return { event: event.type };
 
-    if (owner && ev.from === owner && /^#/.test((ev.text || "").trim())) return ownerCommand(ev);
-    if (!allow(ev.from)) {
-      deps.log?.("wa_not_allowed", { from: mask(ev.from) });
-      return { ev: "inbound", skipped: "not_allowed" };
+    if (ownerPhone && event.from === ownerPhone && /^#/.test((event.text || "").trim())) return ownerCommand(event);
+    if (!allow(event.from)) {
+      deps.log?.("wa_not_allowed", { from: logId(event.from) });
+      return { event: "inbound", skipped: "not_allowed" };
     }
 
-    const conversationId = "wa:" + ev.from;
-    {
-      deps.sender.typing(ev.messageId);
-      const out = await handleCustomerMessage(deps, {
-        conversationId,
-        channel: "whatsapp",
-        messageId: ev.messageId,
-        text: ev.text,
-        kind: ev.kind,
-        media: ev.media || null,
-        buttonId: ev.buttonId || null,
-        referral: ev.referral,
-        at: ev.at,
-        customer: { name: ev.name || undefined, phone: ev.from },
-      });
-      if (out.status === "ok" && (out.replies.length || out.quickReplies?.length)) {
-        try { await deps.sender.sendReplies(ev.from, out.replies, out.quickReplies || []); }
-        catch (err) { deps.log?.("wa_send_error", { conversationId: mask(conversationId), error: String(err?.message || err) }); }
-      }
-      return { ev: "inbound", status: out.status, replies: out.replies.length };
+    const conversationId = "wa:" + event.from;
+    void deps.sender.typing(event.messageId); // not awaited: the typing indicator must not delay the turn
+    const out = await handleCustomerMessage(deps, {
+      conversationId,
+      channel: "whatsapp",
+      messageId: event.messageId,
+      text: event.text,
+      kind: event.kind,
+      media: event.media || null,
+      buttonId: event.buttonId || null,
+      referral: event.referral,
+      at: event.at,
+      customer: { name: event.name || undefined, phone: event.from },
+    });
+    if (out.status === "ok" && (out.replies.length || out.quickReplies?.length)) {
+      try { await deps.sender.sendReplies(event.from, out.replies, out.quickReplies || []); }
+      catch (err) { deps.log?.("wa_send_error", { conversationId: logId(conversationId), error: String(err?.message || err) }); }
     }
+    return { event: "inbound", status: out.status, replies: out.replies.length };
   }
 
-  async function ownerCommand(ev) {
-    if (await deps.store.seenBefore("whatsapp:cmd", ev.messageId)) return { ev: "owner_command", status: "duplicate" };
-    const [cmd, arg] = ev.text.trim().split(/\s+/, 2);
-    const phone = String(arg || "").replace(/\D+/g, "");
+  async function ownerCommand(event) {
+    if (await deps.store.seenBefore("whatsapp:cmd", event.messageId)) return { event: "owner_command", status: "duplicate" };
+    const [command, arg] = event.text.trim().split(/\s+/, 2);
+    const phone = digits(arg);
     let reply;
-    if (/^#bot$/i.test(cmd) && phone) {
+    if (/^#bot$/i.test(command) && phone) {
       const r = await releaseToBot(deps, "wa:" + phone);
       reply = r.status === "not_found" ? OWNER_COMMAND_TEXTS.notFound(phone) : OWNER_COMMAND_TEXTS.released(phone);
-    } else if (/^#assumir$/i.test(cmd) && phone) {
+    } else if (/^#assumir$/i.test(command) && phone) {
       await takeOver(deps, "wa:" + phone);
       reply = OWNER_COMMAND_TEXTS.taken(phone);
-    } else if (/^#pendentes$/i.test(cmd)) {
+    } else if (/^#pendentes$/i.test(command)) {
       const list = (await deps.store.list()).filter((s) => s.channel === "whatsapp" && s.mode === "handoff_pending");
       reply = list.length ? list.map((s) => `+${s.id.slice(3)} ${s.customer?.name || ""} (${s.handoff?.reason})`.trim()).join("\n") : OWNER_COMMAND_TEXTS.none;
     } else reply = OWNER_COMMAND_TEXTS.help;
-    try { await deps.sender.sendText(owner, reply); } catch (err) { deps.log?.("wa_send_error", { error: String(err?.message || err) }); }
-    return { ev: "owner_command", cmd: cmd.toLowerCase() };
+    try { await deps.sender.sendText(ownerPhone, reply); } catch (err) { deps.log?.("wa_send_error", { error: String(err?.message || err) }); }
+    return { event: "owner_command", command: command.toLowerCase() };
   }
 
   return async function handle(req) {
@@ -103,7 +101,7 @@ export function createWhatsAppWebhook(deps) {
     const events = normalize(body);
     const work = (async () => {
       const results = [];
-      for (const ev of events) results.push(await processEvent(ev));
+      for (const event of events) results.push(await processEvent(event));
       return results;
     })();
     deps.onProcessed?.(work);
@@ -114,8 +112,6 @@ export function createWhatsAppWebhook(deps) {
 
 function allowList(env) {
   if (env.WA_ALLOW_ALL === "1") return () => true;
-  const set = new Set(String(env.WA_ALLOWLIST || "").split(",").map((p) => p.replace(/\D+/g, "")).filter(Boolean));
-  return (from) => set.has(from);
+  const allowed = new Set(String(env.WA_ALLOWLIST || "").split(",").map(digits).filter(Boolean));
+  return (from) => allowed.has(from);
 }
-
-const mask = (p) => String(p).replace(/\d(?=\d{4})/g, "*");

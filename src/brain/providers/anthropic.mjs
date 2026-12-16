@@ -7,6 +7,9 @@ import { readFileSync } from "node:fs";
 
 export const OUTPUT_SCHEMA = JSON.parse(readFileSync(new URL("./output.schema.json", import.meta.url), "utf8"));
 
+const ANTHROPIC_VERSION = "2023-06-01";
+const ERROR_BODY_MAX = 300;
+
 export class AnthropicError extends Error {}
 
 export function createAnthropicProvider({
@@ -25,7 +28,7 @@ export function createAnthropicProvider({
         model,
         max_tokens: maxTokens,
         system: [{ type: "text", text: system, cache_control: { type: "ephemeral" } }],
-        messages: messages.map((m) => ({ role: m.role, content: m.content })),
+        messages: messages.map((entry) => ({ role: entry.role, content: entry.content })),
       };
       const outputConfig = {};
       if (effort) outputConfig.effort = effort;
@@ -35,15 +38,15 @@ export function createAnthropicProvider({
         const res = await fetchImpl(`${baseUrl}/v1/messages`, {
           method: "POST",
           signal: ctrl.signal,
-          headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": "2023-06-01" },
+          headers: { "content-type": "application/json", "x-api-key": apiKey, "anthropic-version": ANTHROPIC_VERSION },
           body: JSON.stringify(body),
         });
-        if (!res.ok) throw new AnthropicError(`anthropic ${res.status}: ${(await res.text()).slice(0, 300)}`);
-        const data = await res.json();
-        if (onUsage && data.usage) onUsage(data.usage, { model: data.model ?? model });
-        if (data.stop_reason === "refusal") throw new AnthropicError("anthropic refusal");
-        if (data.stop_reason === "max_tokens") throw new AnthropicError("anthropic answer cut at max_tokens");
-        const text = (data.content ?? []).filter((b) => b.type === "text").map((b) => b.text).join("");
+        if (!res.ok) throw new AnthropicError(`anthropic ${res.status}: ${(await res.text()).slice(0, ERROR_BODY_MAX)}`);
+        const message = await res.json();
+        if (onUsage && message.usage) onUsage(message.usage, { model: message.model ?? model });
+        if (message.stop_reason === "refusal") throw new AnthropicError("anthropic refusal");
+        if (message.stop_reason === "max_tokens") throw new AnthropicError("anthropic answer cut at max_tokens");
+        const text = (message.content ?? []).filter((block) => block.type === "text").map((block) => block.text).join("");
         if (!text.trim()) throw new AnthropicError("anthropic empty answer");
         return text;
       } catch (err) {

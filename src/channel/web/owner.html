@@ -68,10 +68,10 @@
 <script>
 (() => {
   const $ = (id) => document.getElementById(id);
-  const TK = "lume-owner-token";
-  const token = { get() { try { return localStorage.getItem(TK) || ""; } catch { return ""; } }, set(v) { try { localStorage.setItem(TK, v); } catch {} } };
-  const MODE = { bot: "bot respondendo", handoff_pending: "aguardando você", owner: "você assumiu" };
-  const ROLE = { customer: "cliente", bot: "bot", owner: "você" };
+  const TOKEN_STORAGE_KEY = "lume-owner-token";
+  const token = { get() { try { return localStorage.getItem(TOKEN_STORAGE_KEY) || ""; } catch { return ""; } }, set(v) { try { localStorage.setItem(TOKEN_STORAGE_KEY, v); } catch {} } };
+  const MODE_LABELS = { bot: "bot respondendo", handoff_pending: "aguardando você", owner: "você assumiu" };
+  const ROLE_LABELS = { customer: "cliente", bot: "bot", owner: "você" };
   let selected = null;
 
   async function api(path, body) {
@@ -83,7 +83,7 @@
     if (res.status === 401) { const t = prompt("Token do painel do dono"); if (t) token.set(t); throw new Error("unauthorized"); }
     return res.json();
   }
-  const fmt = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+  const formatTime = (iso) => iso ? new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
 
   // New handoff: row highlighted until the owner opens it, count in the tab title, beep if sound is on.
   // The first load only learns what is already pending, it does not beep.
@@ -133,8 +133,8 @@
       const d = document.createElement("div");
       d.className = "conv" + (c.id === selected ? " sel" : "") + (unread.has(c.id) ? " new" : "") + (c.handoff?.urgent && c.mode === "handoff_pending" ? " urgent" : "");
       const top = document.createElement("div"); top.className = "top";
-      const who = document.createElement("span"); who.textContent = c.label + " · " + fmt(c.updatedAt);
-      const tag = document.createElement("span"); tag.className = "tag " + c.mode; tag.textContent = MODE[c.mode] || c.mode;
+      const who = document.createElement("span"); who.textContent = c.label + " · " + formatTime(c.updatedAt);
+      const tag = document.createElement("span"); tag.className = "tag " + c.mode; tag.textContent = MODE_LABELS[c.mode] || c.mode;
       top.append(who, tag);
       const last = document.createElement("div"); last.className = "last"; last.textContent = c.last;
       d.append(top, last);
@@ -149,10 +149,10 @@
     if (s.error) return;
     const head = $("head");
     head.textContent = "";
-    const t = document.createElement("b"); t.textContent = s.label + " · " + (MODE[s.mode] || s.mode);
+    const t = document.createElement("b"); t.textContent = s.label + " · " + (MODE_LABELS[s.mode] || s.mode);
     const meta = document.createElement("div"); meta.className = "meta";
     meta.textContent = [
-      s.handoff ? "Passagem: " + s.handoff.reasonLabel + ", em " + fmt(s.handoff.at) + (s.handoff.notified ? " (aviso enviado)" : " (aviso NÃO enviado)") : null,
+      s.handoff ? "Passagem: " + s.handoff.reasonLabel + ", em " + formatTime(s.handoff.at) + (s.handoff.notified ? " (aviso enviado)" : " (aviso NÃO enviado)") : null,
       s.summary ? "Resumo: " + s.summary : null,
       s.interests?.length ? "Interesse: " + s.interests.map((i) => i.product).join(", ") : null,
     ].filter(Boolean).join("\n");
@@ -166,7 +166,7 @@
     hist.textContent = "";
     for (const m of s.history) {
       const d = document.createElement("div"); d.className = "m " + m.role;
-      const sm = document.createElement("small"); sm.textContent = (ROLE[m.role] || m.role) + " · " + fmt(m.at);
+      const sm = document.createElement("small"); sm.textContent = (ROLE_LABELS[m.role] || m.role) + " · " + formatTime(m.at);
       d.append(sm, document.createTextNode(m.text || ""));
       hist.append(d);
     }
@@ -174,6 +174,7 @@
     $("form").hidden = false;
   }
 
+  // A failed refresh is retried on the next tick. A 401 already asked for the token in api().
   async function refreshAll() { try { await refreshList(); await refreshOne(); } catch {} }
 
   $("form").addEventListener("submit", async (e) => {

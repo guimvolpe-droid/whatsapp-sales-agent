@@ -6,15 +6,14 @@
 // Biased to catch real data and direct insults, with guards for negation ("não tenho diabetes"), jokes on mild
 // words ("seu bobo kkk") and business talk about health ("vídeo para minha clínica").
 
-const norm = (s) => String(s ?? "").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "")
-  .replace(/[^\p{L}\p{N}\s]/gu, " ").replace(/\s+/g, " ").trim();
+import { normalizeText } from "./guardrails.mjs";
 
 // ------------------------------------------------------------ sensitive data
 
 function cpfValid(d) {
   if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
-  const dv = (n) => { let s = 0; for (let i = 0; i < n; i++) s += Number(d[i]) * (n + 1 - i); const r = (s * 10) % 11; return r === 10 ? 0 : r; };
-  return dv(9) === Number(d[9]) && dv(10) === Number(d[10]);
+  const checkDigit = (n) => { let sum = 0; for (let i = 0; i < n; i++) sum += Number(d[i]) * (n + 1 - i); const r = (sum * 10) % 11; return r === 10 ? 0 : r; };
+  return checkDigit(9) === Number(d[9]) && checkDigit(10) === Number(d[10]);
 }
 function luhn(d) {
   let sum = 0;
@@ -56,7 +55,7 @@ function negated(t, index) {
 
 export function sensitiveKind(raw) {
   const text = String(raw ?? "");
-  const t = norm(text);
+  const t = normalizeText(text);
   if (CPF_FORMATTED.test(text)) return "cpf";
   for (const m of text.match(DIGIT_RUNS) ?? []) {
     const d = m.replace(/\D/g, "");
@@ -65,8 +64,8 @@ export function sensitiveKind(raw) {
     if (d.length === 11 && cpfValid(d) && (CPF_WORD.test(t) || d[2] !== "9")) return "cpf"; // DDD + 9 = cellphone
   }
   if (CVV.test(t)) return "card";
-  const pw = t.match(PASSWORD);
-  if ((pw && !NO_VALUE.test(pw.groups.val) && !negated(t, pw.index)) || PASSWORD_RAW.test(text)) return "password";
+  const password = t.match(PASSWORD);
+  if ((password && !NO_VALUE.test(password.groups.val) && !negated(t, password.index)) || PASSWORD_RAW.test(text)) return "password";
   for (const r of HEALTH) {
     const m = t.match(r);
     if (m && !negated(t, m.index)) return "health";
@@ -99,7 +98,7 @@ const AIMED = [
 const JOKE = /\b(k{3,}|kk+|haha\w*|hehe\w*|rs+|brincadeira|brincando|zoeira|zoando|to zoando|zuera|zuando)\b/;
 
 export function isOffensive(raw) {
-  const t = norm(raw);
+  const t = normalizeText(raw);
   if (!t) return false;
   for (const r of STRONG) {
     const m = t.match(r);
@@ -124,7 +123,7 @@ export function flagCheck(raw) {
 // The customer typed the button title instead of tapping it.
 const DISPUTE_TYPED = new Set(["e um erro", "eh um erro", "foi um erro", "isso e um erro", "e erro", "um erro", "foi engano", "e engano"]);
 export function isTypedDispute(raw) {
-  return DISPUTE_TYPED.has(norm(raw));
+  return DISPUTE_TYPED.has(normalizeText(raw));
 }
 
 // Mask what the owner should not read in the dispute summary (password value, CVV). CPF and card are
