@@ -1,0 +1,47 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["replies", "tool_calls", "memory", "summary"],
+  "properties": {
+    "replies": { "type": "array", "items": { "type": "string" } },
+    "tool_calls": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["name", "args"],
+        "properties": {
+          "name": { "type": "string", "enum": ["lookup_offer", "handoff_to_human", "register_interest", "opt_out", "off_topic"] },
+          "args": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["reason", "summary", "product", "note", "id"],
+            "properties": {
+              "reason": { "type": ["string", "null"] },
+              "summary": { "type": ["string", "null"] },
+              "product": { "type": ["string", "null"] },
+              "note": { "type": ["string", "null"] },
+              "id": { "type": ["string", "null"] }
+            }
+          }
+        }
+      }
+    },
+    "memory": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "business", "purpose", "package", "quantity", "idea", "other_interest", "notes"],
+      "properties": {
+        "name": { "type": ["string", "null"] },
+        "business": { "type": ["string", "null"] },
+        "purpose": { "type": ["string", "null"] },
+        "package": { "type": ["string", "null"] },
+        "quantity": { "type": ["string", "null"] },
+        "idea": { "type": ["string", "null"] },
+        "other_interest": { "type": ["string", "null"] },
+        "notes": { "type": ["string", "null"] }
+      }
+    },
+    "summary": { "type": "string" }
+  }
+}
