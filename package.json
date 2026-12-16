@@ -1,0 +1,15 @@
+{
+  "name": "whatsapp-sales-agent",
+  "version": "0.1.0",
+  "description": "A guarded LLM sales agent for WhatsApp and web chat: bounded tool-use loop, deterministic guardrails, human handoff, offline evals.",
+  "type": "module",
+  "license": "MIT",
+  "private": true,
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "test": "node --test",
+    "demo": "node src/channel/server.mjs",
+    "start": "node src/channel/server.mjs",
+    "eval": "node lab/run.mjs"
+  }
+}
