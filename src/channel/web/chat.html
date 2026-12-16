@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Estúdio Lume · Assistente virtual</title>
+<meta name="robots" content="noindex">
+<style>
+  :root {
+    --bg: #F0F9FF; --surface: #FFFFFF; --ink: #0C4A6E; --muted: #475569;
+    --primary: #0EA5E9; --primary-text: #0369A1; --border: #E2E8F0; --border-strong: #CBD5E1;
+    --cta: #C2410C; --cta-hover: #9A3412;
+    --bubble-bot: #FFFFFF; --bubble-me: #0369A1; --bubble-me-text: #FFFFFF; --bubble-team: #FFF7ED;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body { background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  .app { display: flex; flex-direction: column; height: 100dvh; max-width: 720px; margin: 0 auto; background: var(--bg); }
+  header { display: flex; align-items: center; gap: 12px; padding: 12px 16px; background: var(--surface); border-bottom: 1px solid var(--border); }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: var(--ink); color: #fff; display: grid; place-items: center; font-weight: 700; flex: none; }
+  .who { flex: 1; min-width: 0; }
+  .who b { display: block; font-size: 16px; }
+  .who small { color: var(--muted); font-size: 13px; }
+  .reset { border: 1px solid var(--border-strong); background: var(--surface); color: var(--primary-text); border-radius: 8px; padding: 6px 10px; font: inherit; font-size: 13px; cursor: pointer; }
+  .banner.test-mode { background: #C2410C; color: #fff; font-weight: 700; }
+  .banner { font-size: 12.5px; color: var(--muted); text-align: center; padding: 6px 16px; border-bottom: 1px solid var(--border); background: #F8FAFC; }
+  main { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .msg { max-width: 82%; padding: 9px 12px; border-radius: 14px; white-space: pre-wrap; overflow-wrap: anywhere; box-shadow: 0 1px 1px rgba(12,74,110,.06); }
+  .msg.bot { align-self: flex-start; background: var(--bubble-bot); border: 1px solid var(--border); border-top-left-radius: 4px; }
+  .msg.owner { align-self: flex-start; background: var(--bubble-team); border: 1px solid #FED7AA; border-top-left-radius: 4px; }
+  .msg.owner::before { content: "Pessoa da equipe"; display: block; font-size: 12px; font-weight: 600; color: var(--cta); margin-bottom: 2px; }
+  .msg.customer { align-self: flex-end; background: var(--bubble-me); color: var(--bubble-me-text); border-top-right-radius: 4px; }
+  .msg a { color: inherit; }
+  .msg.bot a { color: var(--primary-text); }
+  .hint { align-self: center; max-width: 92%; text-align: center; font-size: 13.5px; color: var(--muted); margin: 8px 0 4px; }
+  .note { align-self: center; font-size: 12.5px; color: var(--muted); background: #E0F2FE; padding: 4px 10px; border-radius: 999px; text-align: center; }
+  .typing { align-self: flex-start; display: none; gap: 4px; padding: 12px 14px; background: var(--bubble-bot); border: 1px solid var(--border); border-radius: 14px; }
+  .typing.on { display: flex; }
+  .typing i { width: 7px; height: 7px; border-radius: 50%; background: var(--border-strong); animation: b 1.2s infinite; }
+  .typing i:nth-child(2) { animation-delay: .15s; } .typing i:nth-child(3) { animation-delay: .3s; }
+  @keyframes b { 0%, 60%, 100% { transform: none; opacity: .5; } 30% { transform: translateY(-4px); opacity: 1; } }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; padding: 0 16px 8px; }
+  .chips:empty { display: none; }
+  .chip { border: 1px solid var(--primary); background: var(--surface); color: var(--primary-text); border-radius: 999px; padding: 7px 12px; font: inherit; font-size: 14px; cursor: pointer; }
+  .chip:hover { background: #E0F2FE; }
+  form { display: flex; gap: 8px; padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: var(--surface); border-top: 1px solid var(--border); }
+  textarea { flex: 1; resize: none; border: 1px solid var(--border-strong); border-radius: 20px; padding: 10px 14px; font: inherit; color: var(--ink); max-height: 140px; min-height: 44px; overflow-y: hidden; }
+  textarea:focus { outline: 2px solid var(--primary); outline-offset: 0; border-color: transparent; }
+  button.send { border: 0; background: var(--cta); color: #fff; border-radius: 22px; padding: 0 18px; font: inherit; font-weight: 600; cursor: pointer; min-height: 44px; }
+  button.send:hover { background: var(--cta-hover); }
+  button.send:disabled { opacity: .55; cursor: default; }
+  .err { color: var(--cta); }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0B0E13; --surface: #141A26; --ink: #F4F7FB; --muted: #A6B1C2; --border: #2A3446; --border-strong: #3A4660;
+      --primary-text: #7DD3FC; --bubble-bot: #141A26; --bubble-me: #0369A1; --bubble-team: #2A1A0E;
+    }
+    :root:not([data-theme="light"]) .banner { background: #0F1520; }
+    :root:not([data-theme="light"]) .note { background: #0F2A3D; }
+    :root:not([data-theme="light"]) .msg.owner { border-color: #7C2D12; }
+    :root:not([data-theme="light"]) .msg.owner::before { color: #FDBA74; }
+    :root:not([data-theme="light"]) .chip:hover { background: #0F2A3D; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <div class="avatar" aria-hidden="true">L</div>
+    <div class="who">
+      <b>Estúdio Lume</b>
+      <small>Assistente virtual</small>
+    </div>
+    <button class="reset" id="reset" type="button">Nova conversa</button>
+  </header>
+  <div class="banner" id="banner">Demo local com dados fictícios. Nada daqui vai para o WhatsApp.</div>
+  <main id="log" aria-live="polite">
+    <div class="hint" id="hint">Escreva do seu jeito ou toque numa opção. Se preferir falar com uma pessoa da equipe, é só pedir. Atendimento de pessoas em dias úteis, das 9h às 18h.</div>
+    <div class="typing" id="typing" aria-label="digitando"><i></i><i></i><i></i></div>
+  </main>
+  <div class="chips" id="chips"></div>
+  <form id="form" autocomplete="off">
+    <textarea id="input" rows="1" placeholder="Escreva sua mensagem" aria-label="Mensagem">Oi! Quero saber dos vídeos para o meu negócio.</textarea>
+    <button class="send" id="send" type="submit">Enviar</button>
+  </form>
+</div>
+<script>
+(() => {
+  const KEY = "lume-chat-id";
+  const $ = (id) => document.getElementById(id);
+  const log = $("log"), typing = $("typing"), chips = $("chips"), input = $("input"), send = $("send");
+  const store = {
+    get() { try { return localStorage.getItem(KEY); } catch { return null; } },
+    set(v) { try { v ? localStorage.setItem(KEY, v) : localStorage.removeItem(KEY); } catch {} },
+  };
+  let conversationId = store.get();
+  let seq = 0;
+  const opener = "Oi! Quero saber dos vídeos para o meu negócio.";
+  let busy = false;
+  const shown = new Set();
+
+  function linkify(el, text) {
+    const re = /(https?:\/\/[^\s)]+)/g;
+    let last = 0, m;
+    while ((m = re.exec(text))) {
+      if (m.index > last) el.append(text.slice(last, m.index));
+      const raw = m[0].replace(/[.,!?]+$/, "");
+      const a = document.createElement("a");
+      a.href = raw.startsWith("http") ? raw : "https://" + raw;
+      a.target = "_blank"; a.rel = "noopener";
+      a.textContent = raw;
+      el.append(a);
+      last = m.index + raw.length;
+    }
+    if (last < text.length) el.append(text.slice(last));
+  }
+
+  function add(m) {
+    if (m.seq && shown.has(m.seq)) return;
+    if (m.seq) { shown.add(m.seq); seq = Math.max(seq, m.seq); }
+    const div = document.createElement("div");
+    div.className = "msg " + m.role;
+    linkify(div, m.text || "");
+    log.insertBefore(div, typing);
+    log.scrollTop = log.scrollHeight;
+  }
+  function note(text, cls) {
+    const div = document.createElement("div");
+    div.className = "note" + (cls ? " " + cls : "");
+    div.textContent = text;
+    log.insertBefore(div, typing);
+    log.scrollTop = log.scrollHeight;
+  }
+  function setChips(list) {
+    chips.textContent = "";
+    for (const q of list || []) {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "chip"; b.textContent = q.title;
+      b.addEventListener("click", () => post(q.title, q.id));
+      chips.append(b);
+    }
+  }
+  function setBusy(on) {
+    busy = on; send.disabled = on; typing.classList.toggle("on", on);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  // crypto.randomUUID only exists on https or localhost. The page may be opened by a LAN address.
+  const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : "10000000-1000-4000-8000-100000000000".replace(/[018]/g, (c) => (c ^ (crypto.getRandomValues(new Uint8Array(1))[0] & (15 >> (c / 4)))).toString(16)));
+
+  // Delivery: the reply must reach the screen even if the POST
+  // answer gets lost on the way (tunnel, phone network, tab in the background). So:
+  // - the POST gives up after POST_TIMEOUT_MS (AbortController);
+  // - a poll of GET /api/chat?after=seq runs every POLL_MS, also during the turn, and ends the turn when a reply
+  //   newer than the customer's message is there;
+  // - coming back to the tab (visibilitychange, pageshow, online) polls right away;
+  // - every bubble is shown once: by seq, and the customer's own message by its client id.
+  // postTimeoutMs in the URL only serves the delivery test.
+  const POST_TIMEOUT_MS = Number(new URLSearchParams(location.search).get("postTimeoutMs")) || 30000, POLL_MS = 2500, WAIT_CAP_MS = 75000;
+  const sentIds = new Set();
+  let turn = null; // { clientMessageId, customerSeq, startedAt, note }
+  let polling = false;
+
+  function setWaiting(on) { typing.classList.toggle("on", on); log.scrollTop = log.scrollHeight; }
+  function endTurn(t, quickReplies) {
+    if (!t || turn !== t) return false;
+    if (t.note) t.note.remove();
+    turn = null;
+    setBusy(false);
+    if (quickReplies) setChips(quickReplies);
+    return true;
+  }
+  function waitingNote(t, text) {
+    if (t.note) t.note.remove();
+    const div = document.createElement("div");
+    div.className = "note wait";
+    div.textContent = text;
+    log.insertBefore(div, typing);
+    log.scrollTop = log.scrollHeight;
+    t.note = div;
+  }
+
+  // Shows what the server has. Returns true if the current turn ended.
+  function apply(messages, quickReplies) {
+    let ended = false;
+    for (const m of messages) {
+      if (m.role === "customer" && m.id && sentIds.has(m.id)) {
+        shown.add(m.seq); seq = Math.max(seq, m.seq);
+        if (turn && m.id === turn.clientMessageId) turn.customerSeq = m.seq;
+        continue;
+      }
+      add(m);
+      // the intro shown before the model (prelude) does not end the turn: the dots stay until the answer
+      if (turn && turn.customerSeq && m.role !== "customer" && !m.prelude && m.seq > turn.customerSeq) ended = true;
+    }
+    if (ended) endTurn(turn, quickReplies);
+    return ended;
+  }
+
+  // One id per message, kept on retry: the server processes it once even if the first try did arrive.
+  async function post(text, buttonId, retry) {
+    text = (text || "").trim();
+    if (!text || busy) return;
+    if (!conversationId) { conversationId = "web:" + uuid(); store.set(conversationId); }
+    const clientMessageId = retry ? retry.clientMessageId : uuid();
+    sentIds.add(clientMessageId);
+    setChips([]);
+    if (!retry) add({ role: "customer", text });
+    input.value = ""; autosize();
+    setBusy(true);
+    if (turn && turn.note) turn.note.remove();
+    const t = turn = { clientMessageId, customerSeq: null, startedAt: Date.now(), note: null };
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), POST_TIMEOUT_MS);
+    // the intro (prelude) is on the server in a few hundred ms: look early instead of waiting for the 2.5 s poll
+    setTimeout(poll, 500); setTimeout(poll, 1200);
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ conversationId, text, buttonId: buttonId || null, clientMessageId }),
+        signal: ctrl.signal,
+        cache: "no-store",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || res.status);
+      if (data.status === "duplicate") { poll(); return; } // first try is still running or done: the poll brings it
+      for (const m of data.messages) add(m);
+      if (turn === t) {
+        // the customer's own bubble has a seq on the server too. Mark everything up to seq as shown.
+        seq = Math.max(seq, data.seq || 0);
+        for (let i = 1; i <= seq; i++) shown.add(i);
+      }
+      if (data.status === "owner_active" && !document.querySelector(".note.team")) note("Uma pessoa da equipe está nesta conversa.", "team");
+      if (endTurn(t, data.quickReplies)) input.focus();
+    } catch (e) {
+      if (turn !== t) return; // the poll already showed the reply
+      await poll();
+      if (turn !== t) return;
+      if (t.customerSeq) {
+        // the server has the message and is still working on it: free the screen, keep the dots, the poll shows the reply
+        waitingNote(t, "Está demorando um pouco mais que o normal. A resposta aparece aqui assim que ficar pronta.");
+        busy = false; send.disabled = false;
+      } else {
+        endTurn(t);
+        retryNote({ text, buttonId, clientMessageId });
+      }
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  function retryNote(r) {
+    const div = document.createElement("div");
+    div.className = "note err";
+    div.append("Não consegui enviar agora. Confira a internet e toque para tentar de novo. ");
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "chip"; b.textContent = "Tentar de novo";
+    b.addEventListener("click", () => { div.remove(); post(r.text, r.buttonId, r); });
+    div.append(b);
+    log.insertBefore(div, typing);
+    log.scrollTop = log.scrollHeight;
+  }
+
+  async function poll() {
+    if (!conversationId || polling) return;
+    polling = true;
+    try {
+      const res = await fetch("/api/chat?conversationId=" + encodeURIComponent(conversationId) + "&after=" + seq, { cache: "no-store" });
+      if (!res.ok) return;
+      const data = await res.json();
+      apply(data.messages, data.quickReplies);
+    } catch {} finally {
+      polling = false;
+      // a turn that the server never finished (or that a reload interrupted) does not keep the dots forever
+      if (turn && Date.now() - turn.startedAt > WAIT_CAP_MS) {
+        const t = turn;
+        endTurn(t);
+        note("A resposta não chegou. Escreva de novo, por favor.", "err");
+      }
+    }
+  }
+
+  async function restore() {
+    if (!conversationId) return;
+    try {
+      const res = await fetch("/api/chat?conversationId=" + encodeURIComponent(conversationId) + "&after=0", { cache: "no-store" });
+      if (!res.ok) { conversationId = null; store.set(null); return; }
+      const data = await res.json();
+      if (!data.messages.length) return;
+      input.value = "";
+      for (const m of data.messages) add(m);
+      setChips(data.quickReplies);
+      // reloaded in the middle of a turn: show the dots until the reply comes
+      const last = data.messages[data.messages.length - 1];
+      if (last.role === "customer" && Date.now() - Date.parse(last.at) < WAIT_CAP_MS) {
+        turn = { clientMessageId: last.id || null, customerSeq: last.seq, startedAt: Date.parse(last.at), note: null };
+        setWaiting(true);
+      }
+    } catch {}
+  }
+
+  const pollNow = () => { if (document.visibilityState !== "hidden") poll(); };
+  document.addEventListener("visibilitychange", pollNow);
+  window.addEventListener("pageshow", pollNow);
+  window.addEventListener("online", pollNow);
+  window.addEventListener("focus", pollNow);
+
+  function autosize() {
+    input.style.height = "auto";
+    input.style.height = Math.min(input.scrollHeight + 2, 140) + "px";
+    input.style.overflowY = input.scrollHeight > 140 ? "auto" : "hidden";
+  }
+  input.addEventListener("input", autosize);
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); post(input.value); }
+  });
+  $("form").addEventListener("submit", (e) => { e.preventDefault(); post(input.value); });
+  $("reset").addEventListener("click", () => {
+    conversationId = null; store.set(null); seq = 0; shown.clear(); sentIds.clear();
+    if (turn) { turn = null; setBusy(false); }
+    for (const el of [...log.children]) if (el !== typing && el.id !== "hint") el.remove();
+    setChips([]);
+    input.value = opener; autosize(); input.focus();
+  });
+
+  // The fake provider must never pass for a real model: the banner says so.
+  fetch("/api/health").then((r) => r.json()).then((h) => {
+    if (!/fake/.test(String(h.provider || ""))) return;
+    const b = document.getElementById("banner");
+    b.textContent = "MODO DE TESTE: modelo de regras fixas, sem IA. Para usar um modelo real, veja o README.";
+    b.classList.add("test-mode");
+  }).catch(() => {});
+  restore().then(() => setInterval(poll, POLL_MS));
+  autosize();
+})();
+</script>
+</body>
+</html>
