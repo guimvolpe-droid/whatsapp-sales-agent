@@ -25,7 +25,7 @@ const isValidWait = (wait) => wait && typeof wait === "object" && PERSON_WAIT_ST
 /**
  * The customer asked for a person (button, typed ask, or the model's asked_for_person).
  * @returns {{ step: "start_wait"|"still_waiting"|"only_person", wait: object }}
- *   start_wait     push to the owner, the person_checking text, a handoff with wait_ms
+ *   start_wait     push to the owner, the person_checking text, a handoff with waitMs
  *   still_waiting  asked again inside the wait: no new push, the person_still_checking text
  *   only_person    the wait already ran out (or was handed): the person_only text and an ordinary handoff
  */

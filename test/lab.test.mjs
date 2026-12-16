@@ -11,7 +11,7 @@ import { buildPack } from "../src/brain/pack.mjs";
 import { createFakeProvider } from "../src/brain/providers/fake.mjs";
 
 const pack = buildPack();
-const turnOut = (replies, extra = {}) => ({ replies, actions: [], quick_replies: [], summary: null, state: {}, meta: { path: "model", violations: [], attempts: 1 }, ...extra });
+const turnOut = (replies, extra = {}) => ({ replies, actions: [], quickReplies: [], summary: null, state: {}, meta: { path: "model", violations: [], attempts: 1 }, ...extra });
 
 test("checkTurn: catches what reached the customer, independently of the guardrails", () => {
   assert.deepEqual(checkTurn(turnOut(["O pacote sai por R$ 690."]), pack), []);

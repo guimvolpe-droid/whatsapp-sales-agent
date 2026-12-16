@@ -4,22 +4,7 @@
 // Owner-facing texts are pt-BR, like the owner.
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname } from "node:path";
-
-export const REASON_LABELS = {
-  asked_for_person: "pediu para falar com uma pessoa",
-  ready_to_close: "quer fechar o pedido",
-  concession_request: "pediu desconto ou condição especial",
-  price_mismatch: "citou um preço diferente da tabela",
-  large_or_custom_deal: "pedido grande ou fora dos pacotes",
-  legal_threat: "falou em Procon, advogado ou processo",
-  not_in_kb: "perguntou algo que o bot não sabe",
-  persistent_frustration: "está frustrado com o atendimento",
-  scam_concern: "desconfia de golpe",
-  media_unsupported: "mandou mídia que o bot não lê",
-  life_risk: "falou de risco à vida",
-  bot_error: "o bot teve erro ao responder",
-  flag_disputed: "tocou em É um erro no alerta de mensagem sensível ou ofensiva",
-};
+import { REASON_LABELS } from "./reason-labels.mjs";
 
 export function handoffNoticeText({ session, reason, summary, urgent = false, waitMin = 0 }) {
   const who = customerLabel(session);
@@ -59,11 +44,7 @@ export function consoleSink(log = console.log) {
   return async (event) => log(`[owner notice] ${event.kind}\n${event.text}\n`);
 }
 
-// sendEmail({ subject, text }) and sendToOwner(text) are injected, so tests never touch the network.
-export function emailSink(sendEmail) {
-  return async (event) => sendEmail({ subject: (event.urgent ? "URGENTE " : "") + (event.kind === "handoff" ? "Chatbot: conversa passada para você" : "Chatbot: interesse registrado"), text: event.text });
-}
-
+// sendToOwner(text) is injected, so tests never touch the network.
 export function whatsappOwnerSink(sendToOwner) {
   // WhatsApp only delivers free text inside the 24 h window opened by the owner. Outside it, the send fails
   // and the other sinks still carry the notice. An approved message template removes that limit.

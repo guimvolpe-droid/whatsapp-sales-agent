@@ -37,7 +37,7 @@ export function renderReport(summary, results) {
       if (m.violations.length) notes.push(`refused: ${m.violations.map((v) => `\`${v.code}\``).join(", ")}`);
       if (m.fallback) notes.push("fallback");
       for (const a of t.out.actions) notes.push(`action \`${a.type}${a.reason ? `:${a.reason}` : ""}\``);
-      if (t.out.quick_replies.length) notes.push(`buttons: ${t.out.quick_replies.map((b) => b.title).join(" / ")}`);
+      if (t.out.quickReplies.length) notes.push(`buttons: ${t.out.quickReplies.map((b) => b.title).join(" / ")}`);
       lines.push("", `<sub>${notes.join(" · ")}</sub>`, "");
     });
     if (r.judgement) lines.push(`Judge: ${Object.entries(r.judgement.scores).map(([k, v]) => `${k} ${v}`).join(", ")}. ${r.judgement.worst_moment}`, "");

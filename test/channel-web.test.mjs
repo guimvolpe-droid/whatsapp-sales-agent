@@ -3,16 +3,17 @@ import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, dirname, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import { startServer } from "../src/channel/server.mjs";
 
 const dir = mkdtempSync(join(tmpdir(), "chatbot-channel-web-"));
 const brain = {
   async reply({ message }) {
     if (/pessoa/.test(message.text)) {
-      return { replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "pediu pessoa", in_hours: true, next_slot: null }], quick_replies: [], summary: "pediu pessoa", state: {} };
+      return { replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "pediu pessoa", inHours: true, nextSlot: null }], quickReplies: [], summary: "pediu pessoa", state: {} };
     }
-    return { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume.", "Eco: " + message.text + (message.buttonId ? " [" + message.buttonId + "]" : "")], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} };
+    return { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume.", "Eco: " + message.text + (message.buttonId ? " [" + message.buttonId + "]" : "")], actions: [], quickReplies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} };
   },
 };
 const { server, port } = await startServer({ PORT: "0", CHATBOT_DATA_DIR: dir, OWNER_TOKEN: "tk" }, { brain, quiet: true });
@@ -144,4 +145,21 @@ test("end to end with the demo model: price question answered from the table thr
     demo.server.close();
     rmSync(dir3, { recursive: true, force: true });
   }
+});
+
+test("the web API imports nothing from node:*, so it does not depend on Node built-ins", () => {
+  const seen = new Set();
+  const builtins = [];
+  const walk = (file) => {
+    if (seen.has(file)) return;
+    seen.add(file);
+    for (const m of readFileSync(file, "utf8").matchAll(/^\s*(?:import|export)\s[^;]*?from\s+"([^"]+)"|^\s*import\s*\(?\s*"([^"]+)"/gm)) {
+      const spec = m[1] ?? m[2];
+      if (spec.startsWith(".")) walk(resolve(dirname(file), spec));
+      else builtins.push(`${file}: ${spec}`);
+    }
+  };
+  walk(fileURLToPath(new URL("../src/channel/web/api.mjs", import.meta.url)));
+  assert.ok(seen.size > 5, "the walk follows the relative imports");
+  assert.deepEqual(builtins, []);
 });

@@ -62,7 +62,7 @@ export async function startServer(env = process.env, { brain: injectedBrain, qui
   const ownerPhone = digits(env.OWNER_PHONE);
   if (env.WHATSAPP_ENABLED === "1" && ownerPhone) sinks.push(whatsappOwnerSink((text) => sender.sendText(ownerPhone, text)));
   const deps = {
-    store, brain, notifier: createNotifier(sinks), log, providerName, businessName: pack.business.name,
+    store, brain, notifier: createNotifier(sinks), log, providerName, businessName: pack.business.name, hours: pack.hours,
     ownerToken: env.OWNER_TOKEN || null,
     ownerHoldHours: env.OWNER_HOLD_HOURS ? Number(env.OWNER_HOLD_HOURS) : undefined,
     brainTimeoutMs: Number(env.BRAIN_TIMEOUT_MS || DEFAULT_BRAIN_TIMEOUT_MS),

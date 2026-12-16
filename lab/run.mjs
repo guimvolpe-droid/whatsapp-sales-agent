@@ -113,7 +113,7 @@ export async function main(argv = process.argv.slice(2), env = process.env) {
   const results = [];
   const judged = [];
   for (const scenario of scenarios) {
-    const customer = customerModel ? llmCustomer(scenario, customerModel, { maxTurns: opts.maxTurns }) : scriptedCustomer(scenario);
+    const customer = customerModel ? llmCustomer(scenario, customerModel, { maxTurns: opts.maxTurns }) : scriptedCustomer(scenario, pack);
     const r = await runScenario(scenario, { provider: bot, pack, customer, maxTurns: opts.maxTurns });
     if (judge) {
       try { r.judgement = await judgeConversation(judge, { scenario, turns: r.turns, pack }); judged.push(r.judgement); }

@@ -2,7 +2,7 @@
 // conversation (contracts.mjs ReplyInput) and stores what comes back (ReplyOutput).
 //
 //   const brain = createBrain({ provider, pack, clock });
-//   const out = await brain.reply(input);   // { replies, actions, quick_replies, summary, state, meta }
+//   const out = await brain.reply(input);   // { replies, actions, quickReplies, summary, state, meta }
 //
 // One turn:
 //   1. Code paths first (no model): empty or unsupported media, risk to life, sensitive data or offensive message,
@@ -16,11 +16,12 @@
 //      and a handoff, a payment claim always goes to a person, a discount ask always goes to a person.
 //   4. Tool calls become actions for the channel, with fixed customer texts chosen by code from the reason and the
 //      owner's clock.
-import { isOwnerHours, nextSlot, ownerHoursSentence } from "./hours.mjs";
+import { isOwnerHours, nextSlot, ownerHoursSentence, slotText, slotFromNowText } from "./hours.mjs";
 import { systemPrompt, turnPrompt, MEMORY_FIELDS } from "./prompt.mjs";
-import { BUTTONS, FLAG_DISPUTE_BUTTON, pickQuickReplies, topicsCovered } from "./buttons.mjs";
+import { FLAG_DISPUTE_BUTTON, pickQuickReplies, quickReply, topicsCovered } from "./buttons.mjs";
 import { flagCheck, isTypedDispute, maskSecrets } from "./flags.mjs";
 import { personAsk, personWaitExpired, personWaitAfterRelease } from "../person-wait.mjs";
+import { withTimeout } from "../timeout.mjs";
 import {
   isLifeRisk, isOptOut, isBareGreeting, maskSensitive, renderMarkers, styleFix, checkReplies, promisesHandoff,
   isScamQuestion, isConcessionAsk, isDiscountAsk, isPaymentMethodAsk, isPaidClaim, isAngry, isPersonAsk, PERSON_WORD,
@@ -71,10 +72,10 @@ export function parseModelOutput(raw) {
 }
 
 function fillHoursMarkers(text, pack, now) {
-  const slot = nextSlot(now, pack.hours);
   return text
     .replaceAll("{{hours.owner}}", pack.hours.label)
-    .replaceAll("{{hours.next_slot}}", slot?.text ?? "agora, no horário de atendimento");
+    .replaceAll("{{hours.next_slot}}", slotText(now, pack.hours))
+    .replaceAll("{{hours.next_slot_from_now}}", slotFromNowText(now, pack.hours));
 }
 
 const TEXT_OF_REASON = {
@@ -89,18 +90,17 @@ export function handoffText(reason, pack, now, { repeat = false, textId = null }
   const t = pack.texts;
   const inHours = isOwnerHours(now, pack.hours);
   if (repeat) {
-    return inHours ? "Já passei sua conversa para a pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui." : fillHoursMarkers(t.handoff_already_passed, pack, now);
+    return inHours ? t.handoff_already_passed_in_hours : fillHoursMarkers(t.handoff_already_passed, pack, now);
   }
   const specific = textId === "generic" ? null : textId ? t[textId] : t[TEXT_OF_REASON[reason]];
   if (!specific) {
-    if (inHours) return t.handoff_in_hours;
-    let out = fillHoursMarkers(t.handoff_out_of_hours, pack, now);
-    if (nextSlot(now, pack.hours)?.when === "today") out = out.replace("no próximo dia útil, ", "");
-    return out;
+    return inHours ? t.handoff_in_hours : fillHoursMarkers(t.handoff_out_of_hours, pack, now);
   }
   if (inHours) return specific;
   return `${specific} ${ownerHoursSentence(now, pack.hours)}`;
 }
+
+const GENERIC_HANDOFF_TEXTS = ["handoff_in_hours", "handoff_out_of_hours", "handoff_already_passed", "handoff_already_passed_in_hours"];
 
 // Reads the history from the newest message back, for when the state alone cannot tell: one of our handoff texts
 // means the chat was already passed (its reason, or "generic"), and an owner message found first means the person
@@ -113,7 +113,7 @@ export function inferHandoffFromHistory(history, pack) {
     for (const [reason, id] of Object.entries(TEXT_OF_REASON)) {
       if (pack.texts[id] && h.text.includes(firstSentence(pack.texts[id]))) return reason;
     }
-    if (/\b(Passei|Já passei) sua conversa para (uma|a) pessoa da equipe\b/.test(h.text)) return "generic";
+    if (GENERIC_HANDOFF_TEXTS.some((id) => pack.texts[id] && h.text.includes(firstSentence(pack.texts[id])))) return "generic";
   }
   return null;
 }
@@ -132,10 +132,13 @@ function cleanSummary(s) {
 function asksOtherPrice(text, pack) {
   const t = normalizeText(text);
   if (!/\b(faz|fecha|deixa|sai|faria|fecharia|consegue|aceita|pode ser|topa)\b[^.?!]{0,30}\bpor\b/.test(t)) return false;
-  return customerAmounts(text).some((c) => !pack.allowedMoneyCents.includes(c));
+  return customerAmounts(text, pack).some((c) => !pack.allowedMoneyCents.includes(c));
 }
 
 // Validate and render one model output. Returns { replies, tools, lookups, violations, usedExclamation }.
+// The model's JSON keeps the snake_case keys that output.schema.json and the prompt ask for (tool_calls,
+// other_interest), so the prompt text stays as it is. tool_calls ends here. The memory fields keep the model's
+// names inside the brain state, which the contract treats as opaque.
 function processOutput(out, pack, { maxReplies, maxTotal, allowExclamation, handoffActive }) {
   const violations = [];
   const tools = [];
@@ -234,14 +237,6 @@ export function dropRepeatedSentences(replies, fixed) {
   return replies.map((r) => r.split(/(?<=[.?!])\s+/).filter((x) => !repeated(x)).join(" ").trim()).filter(Boolean);
 }
 
-function withDeadline(promise, ms) {
-  let timer;
-  return Promise.race([
-    promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`turn deadline: no answer in ${ms} ms`)), ms); }),
-  ]).finally(() => clearTimeout(timer));
-}
-
 // personWaitMs > 0 turns an ask for a person into a notice to the owner and a wait of that many ms
 // (person-wait.mjs). 0 keeps the simple behavior: the ask is a handoff at once.
 export function createBrain({ provider, pack: injectedPack = null, clock = () => new Date(), historyWindow = HISTORY_WINDOW, turnDeadlineMs = TURN_DEADLINE_MS, personWaitMs = 0, debug = false } = {}) {
@@ -276,12 +271,12 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
     const finish = (replies, { withButtons = true, quickReplies = null } = {}) => {
       state.turns += 1;
       if (replies.length) state.introduced = true;
-      const seen = new Set([...(state.seen ?? []), ...topicsCovered(replies)]);
+      const seen = new Set([...(state.seen ?? []), ...topicsCovered(replies, pack)]);
       if (message.kind === "button" && message.buttonId) seen.add(message.buttonId);
       state.seen = [...seen];
       meta.ms = Date.now() - t0;
-      const offered = quickReplies ?? (withButtons && replies.length ? pickQuickReplies(state) : []);
-      return { replies, actions, quick_replies: offered, summary, state, meta };
+      const offered = quickReplies ?? (withButtons && replies.length ? pickQuickReplies(state, pack) : []);
+      return { replies, actions, quickReplies: offered, summary, state, meta };
     };
 
     if (state.optedOut) state.optedOut = false; // the customer wrote again
@@ -294,8 +289,8 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
       : !state.introduced && !history.some((h) => h.role === "bot"));
     // Right after the alert, typing the button title counts as the tap.
     const lastBot = [...history].reverse().find((h) => h.role === "bot");
-    if (message.kind !== "button" && lastBot?.text === pack.texts.flag_alert && isTypedDispute(message.text)) Object.assign(message, { kind: "button", buttonId: FLAG_DISPUTE_BUTTON.id });
-    const button = message.kind === "button" ? BUTTONS[message.buttonId] ?? null : null;
+    if (message.kind !== "button" && lastBot?.text === pack.texts.flag_alert && isTypedDispute(message.text)) Object.assign(message, { kind: "button", buttonId: FLAG_DISPUTE_BUTTON });
+    const button = message.kind === "button" ? pack.buttons[message.buttonId] ?? null : null;
     const rawText = button?.ask ?? (typeof message.text === "string" ? message.text : "");
     const { text, found: sensitive } = maskSensitive(rawText);
     meta.maskedText = sensitive ? text : null;
@@ -311,7 +306,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
         const onlyPerson = ask.step === "only_person";
         actions.push({ type: "handoff_to_human", reason,
           summary: onlyPerson ? `Ninguém assumiu no tempo de espera e a pessoa quer resolver só com uma pessoa. ${handoffSummary ?? ""}`.trim().slice(0, SUMMARY_MAX) : handoffSummary,
-          in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null, ...(onlyPerson ? {} : { wait_ms: personWaitMs }) });
+          inHours: isOwnerHours(now, pack.hours), nextSlot: nextSlot(now, pack.hours)?.text ?? null, ...(onlyPerson ? {} : { waitMs: personWaitMs }) });
         state.handoff = { active: true, reason, at: now.toISOString(), count: state.handoff.count + 1 };
         state.personWait = ask.wait;
         const onlyText = isOwnerHours(now, pack.hours) ? pack.texts.person_only : fillHoursMarkers(pack.texts.person_only_out_of_hours, pack, now);
@@ -320,7 +315,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
       const repeat = state.handoff.active;
       const sameAsInferred = state.handoff.reason === "generic" && !TEXT_OF_REASON[reason];
       if (repeat && (state.handoff.reason === reason || sameAsInferred)) return handoffText(reason, pack, now, { repeat: true });
-      actions.push({ type: "handoff_to_human", reason, summary: handoffSummary, in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null });
+      actions.push({ type: "handoff_to_human", reason, summary: handoffSummary, inHours: isOwnerHours(now, pack.hours), nextSlot: nextSlot(now, pack.hours)?.text ?? null });
       state.handoff = { active: true, reason, at: now.toISOString(), count: state.handoff.count + 1 };
       return handoffText(reason, pack, now, { repeat: repeat && reason !== "legal_threat" && reason !== "ready_to_close", textId });
     };
@@ -336,7 +331,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
     if (isLifeRisk(text)) {
       meta.path = "life_risk";
       actions.push({ type: "handoff_to_human", reason: "life_risk", summary: `Mensagem com sinal de risco à vida. Texto da pessoa: "${text.slice(0, 400)}"`,
-        in_hours: isOwnerHours(now, pack.hours), next_slot: nextSlot(now, pack.hours)?.text ?? null, urgent: true });
+        inHours: isOwnerHours(now, pack.hours), nextSlot: nextSlot(now, pack.hours)?.text ?? null, urgent: true });
       state.handoff = { active: true, reason: "life_risk", at: now.toISOString(), count: state.handoff.count + 1 };
       return finish([pack.texts.handoff_life_risk], { withButtons: false });
     }
@@ -346,7 +341,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
     if (flag) {
       meta.path = `flag:${flag.what}`;
       state.flag = { what: flag.what, at: now.toISOString() };
-      return finish([pack.texts.flag_alert], { quickReplies: [{ ...FLAG_DISPUTE_BUTTON }] });
+      return finish([pack.texts.flag_alert], { quickReplies: [quickReply(pack, FLAG_DISPUTE_BUTTON)] });
     }
     if (isOptOut(text)) {
       meta.path = "opt_out";
@@ -356,9 +351,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
     }
     if (button?.code) {
       meta.path = `button:${message.buttonId}`;
-      const why = button.code === "ready_to_close" ? "A pessoa tocou no botão Quero fechar."
-        : button.code === "flag_disputed" ? flagDisputeWhy(history, pack, state)
-        : "A pessoa tocou no botão Falar com uma pessoa.";
+      const why = button.code === "flag_disputed" ? flagDisputeWhy(history, pack, state) : `A pessoa tocou no botão ${button.title}.`;
       return finish(fitTurn(intro(), [], [pushHandoff(button.code, codeSummary(why, state, history, ""))]));
     }
     if (firstReply && !introSent && isBareGreeting(text)) {
@@ -390,7 +383,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
       if (left < MIN_CALL_MS) { meta.violations.push({ code: "deadline", detail: `turn over ${turnDeadlineMs} ms` }); break; }
       let raw;
       try {
-        raw = await withDeadline(provider.complete({ system, messages, timeoutMs: left }), left);
+        raw = await withTimeout(provider.complete({ system, messages, timeoutMs: left }), left, `turn deadline: no answer in ${left} ms`);
       } catch (err) {
         meta.violations.push({ code: "provider_error", detail: String(err?.message ?? err).slice(0, 300) });
         break;
@@ -554,7 +547,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
     if (state.introduced || history.some((h) => h.role === "bot")) return [];
     if (typeof input.isNewConversation === "boolean" && !input.isNewConversation) return [];
     if (!["text", "button", "audio_transcript"].includes(message.kind)) return [];
-    const button = message.kind === "button" ? BUTTONS[message.buttonId] ?? null : null;
+    const button = message.kind === "button" ? pack.buttons[message.buttonId] ?? null : null;
     if (button?.code) return [];
     const raw = button?.ask ?? (typeof message.text === "string" ? message.text : "");
     if (!raw.trim() || maskSensitive(raw).found || flagCheck(raw) || isTypedDispute(raw) || isLifeRisk(raw) || isOptOut(raw) || isBareGreeting(raw)) return [];
@@ -573,7 +566,7 @@ export function createBrain({ provider, pack: injectedPack = null, clock = () =>
       if (!expiredWait) return { status: "not_waiting", state };
       state.personWait = expiredWait;
       state.handoff = { ...state.handoff, active: false, ended: true };
-      return { status: "sent", text: pack.texts.person_unavailable, state, quick_replies: pickQuickReplies(state) };
+      return { status: "sent", text: pack.texts.person_unavailable, state, quickReplies: pickQuickReplies(state, pack) };
     },
     async pack() { return getPack(); },
     async systemPrompt() { return systemPrompt(await getPack()); },

@@ -27,7 +27,7 @@ synthetic.
 | Front end | Plain HTML, CSS and JavaScript for the customer chat page and the owner panel, no framework |
 | Storage | Key-value store with TTL, file-backed under `.data/` or in memory. The interface is the seam for Redis or a database |
 | Concurrency | Per-conversation turn queue and write queue, in-process locks |
-| Tests | `node:test`, 87 tests, offline |
+| Tests | `node:test`, 96 tests, offline |
 | Evals | `lab/`: JSON scenarios, deterministic checks, LLM-simulated customer, LLM judge, Markdown and JSON report |
 | CI | GitHub Actions on `ubuntu-latest` with Node LTS: tests and the offline eval, no secrets |
 
@@ -48,7 +48,9 @@ naturally) and enforces the rules in code that has tests.
 1. **Channel in.** A WhatsApp webhook is verified (HMAC-SHA256 over the raw body,
    constant-time compare), normalized, deduplicated by message id and checked against
    an allowlist. A web chat message goes through the same core. Card and CPF numbers
-   are masked before anything is stored.
+   are masked before anything is stored. A CPF must have valid check digits and a card
+   a valid Luhn sum, so a phone number stays as typed. A message with a password or
+   health data is stored as a placeholder.
 2. **Owner check.** If the owner wrote in this conversation, the bot is not called at
    all. It stays silent until the owner gives the chat back.
 3. **Code paths, no model.** Risk to life gets a fixed text with the CVV 188 helpline
@@ -71,8 +73,8 @@ naturally) and enforces the rules in code that has tests.
    always goes to a person. Off-topic always gets the fixed text.
 7. **Actions.** Tool calls become actions the channel runs: notify the owner once per
    handoff (again only for a new urgent reason), record interest, stop messaging. A
-   handoff text is fixed and depends on the owner's clock in America/Sao_Paulo, so the
-   bot never promises when someone will answer.
+   handoff text is fixed and depends on the business hours, in the business time zone
+   from the pack, so the bot never promises when someone will answer.
 8. **Channel out.** Before storing the answer the channel re-reads the session. If the
    owner wrote meanwhile, the bot answer is dropped. Otherwise it is stored and sent,
    with up to 3 quick-reply buttons or a list of up to 10.
@@ -124,7 +126,7 @@ docs/adr/                design decisions
 |---|---|---|
 | Before the model | Risk to life: fixed CVV 188 text, urgent handoff | regex detector, code path |
 | Before the model | CPF, card, password, health data, offensive message: alert and dispute button | `flags.mjs`, code path |
-| Before the model | Card and CPF masked in the text, history and storage | `maskSensitive`, `redact.mjs` |
+| Before the model | Card and CPF masked before the model sees the text. A CPF needs valid check digits and a card a valid Luhn sum, so phone numbers stay | `maskSensitive` |
 | Before the model | Opt-out, unsupported media, button codes, bare greeting | code paths |
 | Before the model | Owner holds the conversation: brain never called | channel core |
 | In the loop | Model writes markers, never numbers | marker table in the prompt, `renderMarkers` |
@@ -135,7 +137,8 @@ docs/adr/                design decisions
 | After the model | Saying "I passed you to the team" without calling the tool | `handoff_without_tool` |
 | After the model | Discount ask, scam question, payment claim always go to a person | forced rules |
 | After the model | Off-topic gets the fixed text, never the model's words | forced rule |
-| After the model | Max 3 balloons, 350 characters each, 700 per turn | `fitTurn`, contract |
+| After the model | Max 3 balloons, 350 characters each, 700 per turn | `fitTurn`, contract `LIMITS` |
+| Channel | Card and CPF masked in storage. A message with a password or health data is stored as a placeholder, never as typed | `redact.mjs` |
 | Channel | Owner wrote during the turn: bot answer dropped | epoch check after the brain |
 
 ## Evals
@@ -201,7 +204,7 @@ Other limits, by design:
 Node 20 or later. No `npm install` needed.
 
 ```bash
-npm test          # 87 tests, offline
+npm test          # 96 tests, offline
 npm run eval      # offline eval, writes lab/out/REPORT.md
 npm run demo      # http://127.0.0.1:8790 (chat) and /owner (panel), demo model
 ```
@@ -257,6 +260,7 @@ the session store and the notice log under `.data/` (gitignored).
 | Channel/brain contract with validators on both sides | working, tested |
 | Agent loop: lookup tool step, bounded calls, corrective retry, honest fallback, deadline | working, tested with scripted model outputs |
 | Guardrails before and after the model, forced handoff rules | working, tested |
+| Business pack: prices, hours, texts, buttons, quantity word and the business lines of the prompt in two files | working, tested. The demo pages, the demo model and one insult target in `flags.mjs` still name the demo business |
 | Human handoff with fixed texts by owner hours, summaries, owner notifications | working, tested |
 | Person wait (notify, wait, give up or hand over) | working, tested end to end through the channel |
 | Owner wins the race, owner hold, idempotency, no lost writes under 30 parallel messages | working, tested |

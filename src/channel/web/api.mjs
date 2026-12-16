@@ -1,8 +1,10 @@
 // Web chat API and owner panel API. Request -> Response (WHATWG fetch types), no framework. server.mjs adapts Node's
-// http server to it.
+// http server to it. Nothing in this module's import graph comes from node:* (test/channel-web.test.mjs checks it):
+// it uses the fetch types and Web Crypto, and the store, brain and notifier come in as deps. It has only been run
+// on Node so far.
 import { safeEqual } from "../whatsapp/signature.mjs";
 import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver } from "../conversation.mjs";
-import { REASON_LABELS } from "../notifier.mjs";
+import { REASON_LABELS } from "../reason-labels.mjs";
 
 const MAX_TEXT = 2000;
 const MAX_CLIENT_ID_CHARS = 80;

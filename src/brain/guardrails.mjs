@@ -129,16 +129,60 @@ export function promisesHandoff(text) {
   return HANDOFF_PROMISE.some((r) => r.test(t));
 }
 
-// CPF (11 digits, dots and dash optional) and card numbers (13 to 19 digits, spaces or dashes). No check digits
-// here, so phone numbers (11 or 13 digits) are masked too.
+// CPF check digits: the last two digits are computed from the first nine.
+export function cpfValid(d) {
+  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
+  const checkDigit = (n) => { let sum = 0; for (let i = 0; i < n; i++) sum += Number(d[i]) * (n + 1 - i); const r = (sum * 10) % 11; return r === 10 ? 0 : r; };
+  return checkDigit(9) === Number(d[9]) && checkDigit(10) === Number(d[10]);
+}
+// Luhn checksum, which every card number passes.
+export function luhnValid(d) {
+  let sum = 0;
+  for (let i = 0; i < d.length; i++) {
+    let n = Number(d[d.length - 1 - i]);
+    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
+    sum += n;
+  }
+  return sum % 10 === 0;
+}
+
+const CPF_WORD = /\bcpf\b/;
+const CARD_WORD = /\b(cartao|card|credito|debito|visa|master|mastercard|elo|amex)\b/;
+// Whether a digit run is a CPF or a card number, from its digits and the normalized text around it. Phone numbers
+// pass the checksums by chance (a cellphone with area code is a valid CPF about once in 100, one with +55 passes Luhn
+// about once in 10), so a cellphone shape counts only next to the word cpf or a card word.
+export function documentKind(digits, context) {
+  const cellphone = digits[2] === "9"; // area code, then 9
+  if (digits.length === 11 && cpfValid(digits) && (!cellphone || CPF_WORD.test(context))) return "cpf";
+  const cellphoneWithCountry = digits.length === 13 && digits.startsWith("55") && digits[4] === "9";
+  if (digits.length >= 13 && digits.length <= 19 && ((luhnValid(digits) && !cellphoneWithCountry) || CARD_WORD.test(context))) return "card";
+  return null;
+}
+
+// CPF and card numbers in a text, replaced by REMOVED. Phone numbers (10 to 13 digits) stay. A CPF written with its
+// dots (or with the dash before the check digits) always counts. A plain 11 or 13 digit run counts only when
+// documentKind says so. A run of 14 to 19 digits is never a phone, so it is masked even when Luhn fails: a card number
+// with one digit mistyped is still a card number.
 const CPF = /\b\d{3}\.?\d{3}\.?\d{3}-?\d{2}\b/g;
+const CPF_FORMATTED = /^(\d{3}\.\d{3}\.\d{3}-?\d{2}|\d{9}-\d{2})$/;
 const CARD = /\b(?:\d[ -]?){13,19}\b/g;
 export const REMOVED = "[número removido]";
 export function maskSensitive(text) {
+  const raw = String(text ?? "");
+  const context = normalizeText(raw);
   let found = false;
-  const masked = String(text ?? "")
-    .replace(CARD, (m) => { if (m.replace(/\D/g, "").length >= 13) { found = true; return REMOVED + (m.match(/[ -]$/)?.[0] ?? ""); } return m; })
-    .replace(CPF, () => { found = true; return REMOVED; });
+  const masked = raw
+    .replace(CARD, (m) => {
+      const digits = m.replace(/\D/g, "");
+      if (digits.length < 14 && documentKind(digits, context) !== "card") return m;
+      found = true;
+      return REMOVED + (m.match(/[ -]$/)?.[0] ?? "");
+    })
+    .replace(CPF, (m) => {
+      if (!CPF_FORMATTED.test(m) && documentKind(m.replace(/\D/g, ""), context) !== "cpf") return m;
+      found = true;
+      return REMOVED;
+    });
   return { text: masked, found };
 }
 
@@ -185,33 +229,46 @@ function moneyCents(intPart, decPart) {
 }
 
 // Price of a package said with the quantity of another ("6 vídeos por R$ 690"). Each package price is paired with
-// the nearest quantity in the same sentence, before it if there is one, else after it.
-const QTY = /\b(\d+)\s+(?:v[ií]deos|reels)\b/gi;
+// the nearest quantity in the same sentence, before it if there is one, else after it. The unit ("vídeos", "reels")
+// comes from the pack.
+const quantityPatterns = new Map();
+function quantityRegexes(pack) {
+  const unit = pack.quantity.unitPattern;
+  if (!quantityPatterns.has(unit)) {
+    quantityPatterns.set(unit, {
+      qty: new RegExp(`\\b(\\d+)\\s+(?:${unit})s\\b`, "gi"),
+      right: new RegExp(`^\\s*(?:para|pelos?|por|nos?|com|de)\\s+(?:os\\s+)?(\\d+)\\s+(?:${unit})s\\b`, "i"),
+      notMoney: new RegExp(`\\b(\\d{2,5})\\b(?!\\s*((?:${unit})s?|segundos?|s\\b|seg\\b|minutos?|min\\b|dias?|horas?|semanas?|meses|mes|x\\b|vezes|parcelas?|por cento))`, "g"),
+    });
+  }
+  return quantityPatterns.get(unit);
+}
 export function quantityPriceMismatches(text, pack) {
+  const { qty: qtyPattern, right: rightPattern } = quantityRegexes(pack);
   const out = [];
   for (const sentence of splitSentences(text)) {
-    const qtys = [...sentence.matchAll(QTY)].map((m) => ({ at: m.index, n: Number(m[1]) }));
+    const qtys = [...sentence.matchAll(qtyPattern)].map((m) => ({ at: m.index, n: Number(m[1]) }));
     if (!qtys.length) continue;
     for (const m of sentence.matchAll(/R\$\s*(\d[\d.]*)(?:,(\d{1,2}))?/g)) {
       const want = pack.qtyByCents?.[moneyCents(m[1], m[2])];
       if (want === undefined) continue;
       const end = m.index + m[0].length;
-      const right = sentence.slice(end).match(/^\s*(?:para|pelos?|por|nos?|com|de)\s+(?:os\s+)?(\d+)\s+(?:v[ií]deos|reels)\b/i);
+      const right = sentence.slice(end).match(rightPattern);
       const before = qtys.filter((q) => q.at < m.index).at(-1);
       const q = right ? { n: Number(right[1]) } : before ?? qtys.find((x) => x.at > m.index);
-      if (q && q.n !== want) out.push(`"${m[0]}" é o preço de ${want} vídeo(s), mas a frase diz ${q.n}: "${sentence.slice(0, 120)}"`);
+      if (q && q.n !== want) out.push(`"${m[0]}" é o preço de ${want} ${pack.quantity.label}, mas a frase diz ${q.n}: "${sentence.slice(0, 120)}"`);
     }
   }
   return out;
 }
 
-// Money the customer wrote: "R$ 400", "400 reais", or a bare number that is not a count of videos, seconds or days.
-export function customerAmounts(text) {
+// Money the customer wrote: "R$ 400", "400 reais", or a bare number that is not a count of units, seconds or days.
+export function customerAmounts(text, pack) {
   const t = normalizeText(text);
   const out = [];
   for (const m of String(text).matchAll(/R\$\s*(\d[\d.]*)(?:,(\d{1,2}))?/g)) out.push(moneyCents(m[1], m[2]));
   const bare = t.replace(/\br\s+\d[\d ]*/g, " ");
-  for (const m of bare.matchAll(/\b(\d{2,5})\b(?!\s*(videos?|reels?|segundos?|s\b|seg\b|minutos?|min\b|dias?|horas?|semanas?|meses|mes|x\b|vezes|parcelas?|por cento))/g)) {
+  for (const m of bare.matchAll(quantityRegexes(pack).notMoney)) {
     const n = Number(m[1]);
     if (n >= 50) out.push(n * 100);
   }
@@ -219,7 +276,7 @@ export function customerAmounts(text) {
 }
 // The customer's amounts are all table values: a price_mismatch handoff would be wrong.
 export function amountsMatchTable(text, pack) {
-  const a = customerAmounts(text);
+  const a = customerAmounts(text, pack);
   return a.length > 0 && a.every((c) => pack.allowedMoneyCents.includes(c));
 }
 

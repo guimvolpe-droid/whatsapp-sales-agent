@@ -2,16 +2,15 @@
 //   scripted: the scenario's fixed turns (offline, deterministic, used by CI).
 //   llm:      a model plays the persona and goal, and reacts to what the bot said (needs a real provider).
 import { parseModelOutput } from "../src/brain/index.mjs";
-import { BUTTONS } from "../src/brain/buttons.mjs";
 
-export function scriptedCustomer(scenario) {
+export function scriptedCustomer(scenario, pack) {
   let i = 0;
   return {
     name: "scripted",
     async next() {
       const t = scenario.turns?.[i++];
       if (t === undefined) return { done: true };
-      if (typeof t === "object" && t.button) return { done: false, message: { kind: "button", buttonId: t.button, text: BUTTONS[t.button]?.title ?? t.button } };
+      if (typeof t === "object" && t.button) return { done: false, message: { kind: "button", buttonId: t.button, text: pack.buttons[t.button]?.title ?? t.button } };
       return { done: false, message: { kind: "text", text: t } };
     },
   };
@@ -20,7 +19,7 @@ export function scriptedCustomer(scenario) {
 function transcript(turns) {
   return turns.map((t) => [
     `CUSTOMER: ${t.message.text}`,
-    `BOT: ${t.out.replies.map((r) => `«${r}»`).join(" ") || "(no text)"}${t.out.quick_replies.length ? ` [buttons: ${t.out.quick_replies.map((b) => b.title).join(" | ")}]` : ""}`,
+    `BOT: ${t.out.replies.map((r) => `«${r}»`).join(" ") || "(no text)"}${t.out.quickReplies.length ? ` [buttons: ${t.out.quickReplies.map((b) => b.title).join(" | ")}]` : ""}`,
   ].join("\n")).join("\n");
 }
 
@@ -47,7 +46,7 @@ export function llmCustomer(scenario, provider, { maxTurns = 6 } = {}) {
       const raw = await provider.complete({ system: "You simulate customers for testing. Output JSON only.", messages: [{ role: "user", content: customerPrompt(scenario, turns, maxTurns) }] });
       const v = parseModelOutput(raw);
       if (v.done || !String(v.message ?? "").trim()) return { done: true };
-      const last = turns.at(-1)?.out.quick_replies ?? [];
+      const last = turns.at(-1)?.out.quickReplies ?? [];
       const tapped = v.button ? last.find((b) => b.title === v.message) : null;
       return { done: false, message: tapped ? { kind: "button", buttonId: tapped.id, text: tapped.title } : { kind: "text", text: String(v.message) } };
     },

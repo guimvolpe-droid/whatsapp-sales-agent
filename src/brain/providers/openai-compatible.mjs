@@ -1,5 +1,7 @@
 // Any endpoint that speaks the OpenAI Chat Completions shape (hosted or local servers). Plain fetch.
 // JSON mode keeps the answer an object. The brain still parses tolerantly and validates every field.
+import { withAbortAfter } from "../../timeout.mjs";
+
 const ERROR_BODY_MAX = 300;
 
 export class OpenAICompatibleError extends Error {}
@@ -14,8 +16,6 @@ export function createOpenAICompatibleProvider({
     name: `openai-compatible:${model}`,
     async complete({ system, messages, timeoutMs: callTimeout }) {
       const limit = Math.min(timeoutMs, callTimeout ?? timeoutMs);
-      const ctrl = new AbortController();
-      const timer = setTimeout(() => ctrl.abort(), limit);
       const body = {
         model,
         max_tokens: maxTokens,
@@ -25,19 +25,19 @@ export function createOpenAICompatibleProvider({
       const headers = { "content-type": "application/json" };
       if (apiKey) headers.authorization = `Bearer ${apiKey}`;
       try {
-        const res = await fetchImpl(url, { method: "POST", signal: ctrl.signal, headers, body: JSON.stringify(body) });
-        if (!res.ok) throw new OpenAICompatibleError(`openai-compatible ${res.status}: ${(await res.text()).slice(0, ERROR_BODY_MAX)}`);
-        const completion = await res.json();
-        const choice = completion.choices?.[0];
-        if (choice?.finish_reason === "length") throw new OpenAICompatibleError("openai-compatible answer cut at max_tokens");
-        const text = choice?.message?.content ?? "";
-        if (!String(text).trim()) throw new OpenAICompatibleError("openai-compatible empty answer");
-        return text;
+        return await withAbortAfter(limit, async (signal) => {
+          const res = await fetchImpl(url, { method: "POST", signal, headers, body: JSON.stringify(body) });
+          if (!res.ok) throw new OpenAICompatibleError(`openai-compatible ${res.status}: ${(await res.text()).slice(0, ERROR_BODY_MAX)}`);
+          const completion = await res.json();
+          const choice = completion.choices?.[0];
+          if (choice?.finish_reason === "length") throw new OpenAICompatibleError("openai-compatible answer cut at max_tokens");
+          const text = choice?.message?.content ?? "";
+          if (!String(text).trim()) throw new OpenAICompatibleError("openai-compatible empty answer");
+          return text;
+        });
       } catch (err) {
         if (err instanceof OpenAICompatibleError) throw err;
         throw new OpenAICompatibleError(`openai-compatible ${err?.name === "AbortError" ? `timeout after ${limit} ms` : String(err?.message ?? err)}`);
-      } finally {
-        clearTimeout(timer);
       }
     },
   };

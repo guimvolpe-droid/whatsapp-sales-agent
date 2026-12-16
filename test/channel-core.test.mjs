@@ -6,6 +6,8 @@ import { createSessionStore, MAX_HISTORY } from "../src/channel/session-store.mj
 import { handleCustomerMessage, handleOwnerMessage, releaseToBot, takeOver, CHANNEL_TEXTS, normalizeQuickReplies, errorText } from "../src/channel/conversation.mjs";
 import { createNotifier, handoffNoticeText } from "../src/channel/notifier.mjs";
 import { validateReplyInput } from "../src/contracts.mjs";
+import { REMOVED_MESSAGE } from "../src/channel/redact.mjs";
+import { DEFAULT_HOURS } from "../src/brain/hours.mjs";
 
 function setup({ reply, now = "2026-12-08T13:00:00.000Z" } = {}) {
   let clockNow = new Date(now);
@@ -14,7 +16,7 @@ function setup({ reply, now = "2026-12-08T13:00:00.000Z" } = {}) {
   const brain = {
     async reply(input) {
       calls.push(input);
-      return reply ? reply(input, calls.length) : { replies: ["ok " + calls.length], actions: [], quick_replies: [], summary: "s" + calls.length, state: { n: calls.length } };
+      return reply ? reply(input, calls.length) : { replies: ["ok " + calls.length], actions: [], quickReplies: [], summary: "s" + calls.length, state: { n: calls.length } };
     },
   };
   const deps = {
@@ -60,7 +62,7 @@ test("the same message id delivered twice reaches the brain once", async () => {
 });
 
 test("button click goes to the brain as kind button only when the bot offered that button", async () => {
-  const { deps, calls } = setup({ reply: () => ({ replies: ["oi"], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }) });
+  const { deps, calls } = setup({ reply: () => ({ replies: ["oi"], actions: [], quickReplies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }) });
   await handleCustomerMessage(deps, msg("Ver exemplos", { buttonId: "qr.exemplos" }));
   assert.equal(calls[0].message.kind, "text", "button never offered: free text with the title");
   assert.equal(calls[0].message.buttonId, null);
@@ -76,7 +78,7 @@ test("button click goes to the brain as kind button only when the bot offered th
 test("RACE: owner writes while the brain is thinking, the bot answer is dropped and the owner's message stays", async () => {
   let release;
   const gate = new Promise((r) => (release = r));
-  const { deps } = setup({ reply: async () => { await gate; return { replies: ["resposta atrasada do bot"], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "x", in_hours: true, next_slot: null }], quick_replies: [{ id: "qr.a", title: "A" }], summary: "novo", state: { late: true } }; } });
+  const { deps } = setup({ reply: async () => { await gate; return { replies: ["resposta atrasada do bot"], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "x", inHours: true, nextSlot: null }], quickReplies: [{ id: "qr.a", title: "A" }], summary: "novo", state: { late: true } }; } });
   const id = msg("").conversationId;
   const turn = handleCustomerMessage(deps, msg("quanto custa?"));
   await new Promise((r) => setTimeout(r, 10));
@@ -97,7 +99,7 @@ test("RACE: owner writes while the brain is thinking, the bot answer is dropped 
 test("RACE: release to the bot during a turn also drops that turn's answer", async () => {
   let release;
   const gate = new Promise((r) => (release = r));
-  const { deps } = setup({ reply: async () => { await gate; return { replies: ["x"], actions: [], quick_replies: [], summary: null, state: {} }; } });
+  const { deps } = setup({ reply: async () => { await gate; return { replies: ["x"], actions: [], quickReplies: [], summary: null, state: {} }; } });
   const id = msg("").conversationId;
   await takeOver(deps, id);
   await releaseToBot(deps, id);
@@ -110,7 +112,7 @@ test("RACE: release to the bot during a turn also drops that turn's answer", asy
 
 test("two customer messages in parallel: both kept, brain runs one at a time and sees the first", async () => {
   let active = 0, max = 0;
-  const { deps, calls } = setup({ reply: async (input) => { active++; max = Math.max(max, active); await new Promise((r) => setTimeout(r, 15)); active--; return { replies: ["r:" + input.message.text], actions: [], quick_replies: [], summary: null, state: {} }; } });
+  const { deps, calls } = setup({ reply: async (input) => { active++; max = Math.max(max, active); await new Promise((r) => setTimeout(r, 15)); active--; return { replies: ["r:" + input.message.text], actions: [], quickReplies: [], summary: null, state: {} }; } });
   const [a, b] = await Promise.all([handleCustomerMessage(deps, msg("um")), handleCustomerMessage(deps, msg("dois"))]);
   assert.equal(max, 1);
   assert.deepEqual([a.replies, b.replies], [["r:um"], ["r:dois"]]);
@@ -125,13 +127,13 @@ test("card and CPF never stay in the stored history, the brain still gets the or
   assert.match(calls[0].message.text, /4111 1111 1111 1111/);
   const s = await deps.store.get(msg("").conversationId);
   assert.equal(s.history[0].text, "meu cartão [número removido] e cpf [número removido]");
-  const masked = setup({ reply: () => ({ replies: ["Não mande número de cartão aqui."], actions: [], quick_replies: [], summary: null, state: {}, meta: { maskedText: "MASCARADO PELO CEREBRO" } }) });
+  const masked = setup({ reply: () => ({ replies: ["Não mande número de cartão aqui."], actions: [], quickReplies: [], summary: null, state: {}, meta: { maskedText: "MASCARADO PELO CEREBRO" } }) });
   await handleCustomerMessage(masked.deps, msg("cartao 4111111111111111"));
   assert.equal((await masked.deps.store.get(msg("").conversationId)).history[0].text, "MASCARADO PELO CEREBRO");
 });
 
 test("handoff notifies the owner once, keeps the bot answering, and does not spam on a repeated handoff", async () => {
-  const handoff = { replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "quer falar com alguém", in_hours: true, next_slot: null }], state: {} };
+  const handoff = { replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "asked_for_person", summary: "quer falar com alguém", inHours: true, nextSlot: null }], state: {} };
   const { deps, calls, events } = setup({ reply: () => handoff });
   const a = await handleCustomerMessage(deps, msg("quero falar com alguém"));
   assert.equal(a.actions[0].notified, true);
@@ -181,7 +183,7 @@ test("owner hold expires after ownerHoldHours of owner silence", async () => {
 test("a new urgent reason inside a pending handoff notifies the owner again", async () => {
   let n = 0;
   const reasons = ["concession_request", "asked_for_person", "legal_threat", "legal_threat"];
-  const { deps, events } = setup({ reply: () => ({ replies: ["Passei para a pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: reasons[n++], summary: "r", in_hours: true, next_slot: null }], state: {} }) });
+  const { deps, events } = setup({ reply: () => ({ replies: ["Passei para a pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: reasons[n++], summary: "r", inHours: true, nextSlot: null }], state: {} }) });
   for (const t of ["desconto?", "quero uma pessoa", "vou no procon", "procon!"]) await handleCustomerMessage(deps, msg(t));
   assert.deepEqual(events.map((e) => e.reason), ["concession_request", "legal_threat"]);
   const s = await deps.store.get(msg("").conversationId);
@@ -267,4 +269,30 @@ test("handoff text for WhatsApp tells the owner how to give the chat back to the
   assert.match(t, /Ana \(\+5511900000001\)/);
   assert.match(t, /#bot 5511900000001/);
   assert.doesNotMatch(t, /[;—]/);
+});
+
+test("a message with a password or health data is stored as a placeholder, the brain still gets it once", async () => {
+  for (const text of ["minha senha é abc123", "tenho diabetes, isso muda algo?"]) {
+    const { deps, calls } = setup({ reply: (input) => ({ replies: ["Certo."], actions: [], quickReplies: [], summary: null, state: {}, meta: { maskedText: input.message.text } }) });
+    await handleCustomerMessage(deps, msg(text));
+    assert.equal(calls[0].message.text, text);
+    const s = await deps.store.get(msg("").conversationId);
+    assert.equal(s.history[0].text, REMOVED_MESSAGE);
+    assert.doesNotMatch(JSON.stringify(s), /abc123|diabetes/);
+  }
+  const { deps } = setup();
+  await handleCustomerMessage(deps, msg("me chama no 11987654321"));
+  assert.equal((await deps.store.get(msg("").conversationId)).history[0].text, "me chama no 11987654321", "a phone number is not a document");
+});
+
+test("brain error text uses the business hours from deps.hours", async () => {
+  const lateHours = { ...DEFAULT_HOURS, start: "08:00", end: "22:00", label: "em dias úteis, das 8h às 22h" };
+  // Tuesday 20h in Brasília: out of the default hours, inside these.
+  const at = new Date("2026-12-08T23:00:00Z");
+  assert.equal(errorText(false, at, lateHours), CHANNEL_TEXTS.brain_error);
+  assert.match(errorText(false, new Date("2026-12-09T01:30:00Z"), lateHours), /das 8h às 22h, e ela responde no próximo dia útil, amanhã, quarta-feira, a partir das 8h\.$/);
+  const { deps } = setup({ reply: () => { throw new Error("down"); }, now: at.toISOString() });
+  deps.hours = lateHours;
+  const r = await handleCustomerMessage(deps, msg("oi"));
+  assert.equal(r.replies[0], CHANNEL_TEXTS.brain_error);
 });

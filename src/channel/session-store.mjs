@@ -58,10 +58,9 @@ export function createSessionStore(kv) {
 }
 
 // prelude: a bot line shown before the model answers (brain.prelude). It does not end the customer's turn on screen.
-// imported: a past message from the WhatsApp Business app history, never sent by the bot.
-export function appendMessage(session, { role, text, at, id = null, kind = "text", prelude = false, imported = false }) {
+export function appendMessage(session, { role, text, at, id = null, kind = "text", prelude = false }) {
   session.seq += 1;
-  session.history.push({ seq: session.seq, role, text, at, id, kind, ...(prelude ? { prelude: true } : {}), ...(imported ? { imported: true } : {}) });
+  session.history.push({ seq: session.seq, role, text, at, id, kind, ...(prelude ? { prelude: true } : {}) });
   session.updatedAt = at;
   return session.seq;
 }

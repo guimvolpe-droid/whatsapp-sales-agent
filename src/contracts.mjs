@@ -19,7 +19,7 @@
 // ReplyOutput = {
 //   replies: string[],              // 0 to 3 balloons, plain pt-BR, markers already resolved
 //   actions: Action[],              // side effects the channel runs
-//   quick_replies: [{ id, title }], // 0 to 10. The customer can always type instead
+//   quickReplies: [{ id, title }],  // 0 to 10. The customer can always type instead
 //   summary: string|null,
 //   state: object,
 //   meta: { provider, attempts, violations: [], fallback: boolean, ms, path, maskedText? },
@@ -27,9 +27,9 @@
 // }
 //
 // Action =
-//   { type: "handoff_to_human", reason, summary, in_hours: boolean, next_slot: string|null, wait_ms?: number, urgent?: boolean }
-//     wait_ms only with asked_for_person (person-wait.mjs): the channel notifies the owner and, if the owner does not
-//     act in wait_ms, calls brain.personTimeout(state) and sends its text. Left out = an ordinary handoff.
+//   { type: "handoff_to_human", reason, summary, inHours: boolean, nextSlot: string|null, waitMs?: number, urgent?: boolean }
+//     waitMs only with asked_for_person (person-wait.mjs): the channel notifies the owner and, if the owner does not
+//     act in waitMs, calls brain.personTimeout(state) and sends its text. Left out = an ordinary handoff.
 //     urgent is set on the life-risk path. The channel also treats URGENT_REASONS as urgent.
 // | { type: "register_interest", product, note }
 // | { type: "opt_out" }
@@ -40,7 +40,7 @@
 
 // Who the bot answers. Pure, used by the channel.
 // - A new contact is always answered.
-// - Once the owner wrote in the conversation (WhatsApp Business app echo, the owner panel, imported history), the bot
+// - Once the owner wrote in the conversation (WhatsApp Business app echo, the owner panel), the bot
 //   stays quiet there. Only the owner gives it back, and then only owner lines after that release count.
 export function shouldBotAnswer({ history = [], ownerWrote = false, releasedAt = null } = {}) {
   if (ownerWrote) return false;
@@ -142,26 +142,26 @@ export function validateReplyOutput(out) {
         if (!HANDOFF_REASONS.includes(a.reason)) errors.push(`actions[${i}].reason: not in the closed list`);
         if (!isStr(a.summary) || !a.summary.trim()) errors.push(`actions[${i}].summary: non-empty string`);
         else if (a.summary.length > LIMITS.maxHandoffSummary) errors.push(`actions[${i}].summary: over ${LIMITS.maxHandoffSummary} chars`);
-        if (typeof a.in_hours !== "boolean") errors.push(`actions[${i}].in_hours: boolean`);
-        if (a.next_slot !== null && a.next_slot !== undefined && !isStr(a.next_slot)) errors.push(`actions[${i}].next_slot: string or null`);
-        if (a.wait_ms !== undefined && !(Number.isFinite(a.wait_ms) && a.wait_ms > 0 && a.reason === "asked_for_person")) errors.push(`actions[${i}].wait_ms: positive number, only with asked_for_person`);
+        if (typeof a.inHours !== "boolean") errors.push(`actions[${i}].inHours: boolean`);
+        if (a.nextSlot !== null && a.nextSlot !== undefined && !isStr(a.nextSlot)) errors.push(`actions[${i}].nextSlot: string or null`);
+        if (a.waitMs !== undefined && !(Number.isFinite(a.waitMs) && a.waitMs > 0 && a.reason === "asked_for_person")) errors.push(`actions[${i}].waitMs: positive number, only with asked_for_person`);
       }
       if (a.type === "register_interest") {
         if (!isStr(a.product) || !a.product) errors.push(`actions[${i}].product: non-empty string`);
         if (a.note !== null && a.note !== undefined && !isStr(a.note)) errors.push(`actions[${i}].note: string or null`);
       }
     });
-  const quickReplies = out.quick_replies;
-  if (!Array.isArray(quickReplies)) errors.push("quick_replies: array, empty when there are no buttons");
+  const quickReplies = out.quickReplies;
+  if (!Array.isArray(quickReplies)) errors.push("quickReplies: array, empty when there are no buttons");
   else {
-    if (quickReplies.length > LIMITS.maxQuickReplies) errors.push(`quick_replies: more than ${LIMITS.maxQuickReplies}`);
+    if (quickReplies.length > LIMITS.maxQuickReplies) errors.push(`quickReplies: more than ${LIMITS.maxQuickReplies}`);
     const ids = new Set();
     quickReplies.forEach((q, i) => {
-      if (!isStr(q?.id) || !q.id) errors.push(`quick_replies[${i}].id: non-empty string`);
-      else if (ids.has(q.id)) errors.push(`quick_replies[${i}].id: repeated`);
+      if (!isStr(q?.id) || !q.id) errors.push(`quickReplies[${i}].id: non-empty string`);
+      else if (ids.has(q.id)) errors.push(`quickReplies[${i}].id: repeated`);
       else ids.add(q.id);
-      if (!isStr(q?.title) || !q.title.trim()) errors.push(`quick_replies[${i}].title: non-empty string`);
-      else if (q.title.length > LIMITS.maxQuickReplyTitle) errors.push(`quick_replies[${i}].title: over ${LIMITS.maxQuickReplyTitle} chars`);
+      if (!isStr(q?.title) || !q.title.trim()) errors.push(`quickReplies[${i}].title: non-empty string`);
+      else if (q.title.length > LIMITS.maxQuickReplyTitle) errors.push(`quickReplies[${i}].title: over ${LIMITS.maxQuickReplyTitle} chars`);
     });
   }
   if (out.summary !== null && !isStr(out.summary)) errors.push("summary: string or null, always present");

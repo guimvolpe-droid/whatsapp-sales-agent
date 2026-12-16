@@ -31,8 +31,8 @@ Three layers, all deterministic:
    is always a handoff, "is this a scam?" always gets the official-number sentence, a
    payment claim always goes to a person.
 
-Handoff texts are fixed and chosen by code from the reason and the owner's clock
-(America/Sao_Paulo), so the bot never promises when a person will answer.
+Handoff texts are fixed and chosen by code from the reason and the owner's hours, in
+the business time zone, so the bot never promises when a person will answer.
 
 ## Consequences
 

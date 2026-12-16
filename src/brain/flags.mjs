@@ -6,29 +6,12 @@
 // Biased to catch real data and direct insults, with guards for negation ("não tenho diabetes"), jokes on mild
 // words ("seu bobo kkk") and business talk about health ("vídeo para minha clínica").
 
-import { normalizeText } from "./guardrails.mjs";
+import { normalizeText, documentKind } from "./guardrails.mjs";
 
 // ------------------------------------------------------------ sensitive data
 
-function cpfValid(d) {
-  if (!/^\d{11}$/.test(d) || /^(\d)\1{10}$/.test(d)) return false;
-  const checkDigit = (n) => { let sum = 0; for (let i = 0; i < n; i++) sum += Number(d[i]) * (n + 1 - i); const r = (sum * 10) % 11; return r === 10 ? 0 : r; };
-  return checkDigit(9) === Number(d[9]) && checkDigit(10) === Number(d[10]);
-}
-function luhn(d) {
-  let sum = 0;
-  for (let i = 0; i < d.length; i++) {
-    let n = Number(d[d.length - 1 - i]);
-    if (i % 2 === 1) { n *= 2; if (n > 9) n -= 9; }
-    sum += n;
-  }
-  return sum % 10 === 0;
-}
-
 const CPF_FORMATTED = /\b\d{3}\.\d{3}\.\d{3}-?\d{2}\b|\b\d{9}-\d{2}\b/;
 const DIGIT_RUNS = /\d[\d .-]{9,24}\d/g;
-const CPF_WORD = /\bcpf\b/;
-const CARD_WORD = /\b(cartao|card|credito|debito|visa|master|mastercard|elo|amex)\b/;
 const CVV = /\b(cvv|cvc|codigo de seguranca do cartao)\s*(e|eh)?\s*\d{3,4}\b/;
 // "minha senha é 1234", "senha: abc123", "o código de verificação é 482913", "meu pin 4321".
 const PASSWORD = /\b(senha|password|pin|codigo de (verificacao|seguranca|acesso)|codigo que chegou|token)\s*((d[oae]s?|de meu|da minha|do meu) \S+ (e|eh|era)|e|eh|era|:|=)?\s*(?<val>[a-z]*\d[a-z0-9]*|[a-z0-9]{4,}(?= \d|$))/;
@@ -58,10 +41,8 @@ export function sensitiveKind(raw) {
   const t = normalizeText(text);
   if (CPF_FORMATTED.test(text)) return "cpf";
   for (const m of text.match(DIGIT_RUNS) ?? []) {
-    const d = m.replace(/\D/g, "");
-    const phone = d.length === 13 && d.startsWith("55") && d[4] === "9"; // +55, DDD, cellphone
-    if (d.length >= 13 && d.length <= 19 && ((luhn(d) && !phone) || CARD_WORD.test(t))) return "card";
-    if (d.length === 11 && cpfValid(d) && (CPF_WORD.test(t) || d[2] !== "9")) return "cpf"; // DDD + 9 = cellphone
+    const kind = documentKind(m.replace(/\D/g, ""), t);
+    if (kind) return kind;
   }
   if (CVV.test(t)) return "card";
   const password = t.match(PASSWORD);

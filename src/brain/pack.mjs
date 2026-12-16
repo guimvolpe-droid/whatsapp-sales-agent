@@ -1,9 +1,12 @@
 // The business pack: what the brain knows about one business, built from two files in src/business/ (a JSON table
-// and a markdown knowledge base). Prices, lead times, the knowledge base and most customer texts live there.
-// Known gap: some business-specific pieces are still in code (the quick-reply buttons in buttons.mjs, the
-// "vídeos|reels" quantity pattern in guardrails.mjs, a few fixed texts in index.mjs).
+// and a markdown knowledge base). Prices, lead times, hours, the knowledge base, the customer texts, the quick-reply
+// buttons, the quantity word ("vídeos", "reels") and the business lines of the prompt live there. Another business
+// is another pair of files. The code keeps what is the same for any business that sells in pt-BR on WhatsApp: the
+// guardrails, the alerts, the clock wording in hours.mjs and the owner-facing summaries. Still written for this
+// business: "esse estudio" in the insult targets of flags.mjs, the offline demo model (providers/demo-model.mjs) and
+// the title and opening message of the two demo pages in channel/web.
 //
-// The pack is plain JSON-serializable data.
+// The pack is plain JSON-serializable data. Patterns are kept as strings and compiled where they are used.
 //
 // Markers: the model never writes a price, a quantity or a lead time. It writes {{offer.reels-3.price}} and the
 // code renders the value from the table. The guardrails then refuse any amount or lead time that is not in the
@@ -24,6 +27,17 @@ export function formatBrl(cents) {
   const dec = cents % 100;
   const s = String(int).replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   return `R$ ${s}${dec ? "," + String(dec).padStart(2, "0") : ""}`;
+}
+
+// Buttons the code itself offers or reads, so every pack must have them.
+const SYSTEM_BUTTONS = ["qr.person", "qr.only-person", "qr.flag-dispute"];
+function buildButtons(table) {
+  const buttons = {};
+  for (const [id, b] of Object.entries(table ?? {})) {
+    buttons[id] = { title: b.title, ...(b.ask ? { ask: b.ask } : {}), ...(b.code ? { code: b.code } : {}), coveredWhen: [...(b.covered_when ?? [])] };
+  }
+  for (const id of SYSTEM_BUTTONS) if (!buttons[id]) throw new Error(`business pack: button ${id} is missing`);
+  return buttons;
 }
 
 const shortHash = (s) => createHash("sha256").update(s).digest("hex").slice(0, 12);
@@ -70,7 +84,8 @@ export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = 
     rows: (table.lead_times ?? []).map((lead) => `${lead.applies_to.join(", ")}: ${lead.business_days} dias úteis ${lead.counted_from}`) });
   markers["offer.revisions.rounds_per_video"] = String(table.revisions?.rounds_per_video ?? "");
   markers["offer.payment_terms"] = table.payment_terms;
-  const hours = { ...DEFAULT_HOURS, ...(table.hours ?? {}) };
+  const { timezone_label: timezoneLabel, ...hoursTable } = table.hours ?? {};
+  const hours = { ...DEFAULT_HOURS, ...hoursTable, ...(timezoneLabel ? { timezoneLabel } : {}) };
   markers["hours.owner"] = hours.label;
   markers["business.name"] = table.business.name;
   markers["business.city"] = table.business.city;
@@ -93,5 +108,12 @@ export function buildPack({ business = DEFAULT_BUSINESS, dir = BUSINESS_DIR } = 
     handoffReasons: [...HANDOFF_REASONS],
     codeOnlyReasons: [...CODE_ONLY_REASONS],
     interestProducts: [...table.interest_products],
+    quantity: { unitPattern: table.quantity.unit_pattern, label: table.quantity.label },
+    prompt: {
+      audience: table.prompt.audience, packageQuantityRule: table.prompt.package_quantity_rule,
+      examplesWhere: table.prompt.examples_where, backToTopic: table.prompt.back_to_topic, scamReassurance: table.prompt.scam_reassurance,
+    },
+    buttons: buildButtons(table.buttons),
+    buttonOrder: table.button_order.map((rule) => ({ after: rule.after ?? null, ids: [...rule.ids] })),
   };
 }

@@ -100,7 +100,7 @@ function makeWebhook(extraVars = {}, reply) {
     clock: () => new Date("2026-12-07T22:00:00Z"),
     store: createSessionStore(memoryKV()),
     notifier: createNotifier([async (e) => notices.push(e)]),
-    brain: { async reply(input) { calls.push(input); return reply ? reply(input) : { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume."], actions: [], quick_replies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }; } },
+    brain: { async reply(input) { calls.push(input); return reply ? reply(input) : { replies: ["Oi, eu sou o assistente virtual do Estúdio Lume."], actions: [], quickReplies: [{ id: "qr.prices", title: "Ver preços" }], summary: null, state: {} }; } },
     onProcessed: (p) => (last = p),
   };
   const handle = createWhatsAppWebhook(deps);
@@ -167,7 +167,7 @@ test("webhook: owner echo from the Business app pauses the bot in that conversat
 });
 
 test("webhook: owner commands #pendentes and #bot from OWNER_PHONE, retry of a command runs once", async () => {
-  const handoff = () => ({ replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "ready_to_close", summary: "quer 2 vídeos", in_hours: true, next_slot: null }], quick_replies: [], summary: null, state: {} });
+  const handoff = () => ({ replies: ["Vou passar sua conversa para uma pessoa da equipe."], actions: [{ type: "handoff_to_human", reason: "ready_to_close", summary: "quer 2 vídeos", inHours: true, nextSlot: null }], quickReplies: [], summary: null, state: {} });
   const { send, sender, deps, notices } = makeWebhook({}, handoff);
   await send(metaText("quero fechar", "wamid.c1"));
   assert.equal(notices.length, 1);

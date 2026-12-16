@@ -110,11 +110,11 @@ test("handoff texts are fixed and depend on the owner's clock", async () => {
   const h = out(["Combinado."], [{ name: "handoff_to_human", args: { reason: "ready_to_close", summary: "quer o reels-3" } }]);
   const inHours = await brainWith([h]).brain.reply(input("quero fechar"));
   assert.equal(inHours.replies.at(-1), pack.texts.handoff_ready_to_close);
-  assert.equal(inHours.actions[0].in_hours, true);
+  assert.equal(inHours.actions[0].inHours, true);
   const night = await createBrain({ provider: createFakeProvider([h]), pack, clock: SATURDAY_NIGHT }).reply(input("quero fechar"));
   assert.match(night.replies.at(-1), /dias úteis, das 9h às 18h/);
   assert.match(night.replies.at(-1), /segunda-feira, 14\/12/);
-  assert.equal(night.actions[0].in_hours, false);
+  assert.equal(night.actions[0].inHours, false);
 });
 
 test("forced rules: a discount ask goes to a person even when the model only said no", async () => {
@@ -168,7 +168,7 @@ test("code paths never call the model: life risk, CPF alert, opt-out, bare greet
   assert.equal(life.actions[0].urgent, true);
   const cpf = await brain.reply(input("meu cpf 123.456.789-09"));
   assert.equal(cpf.meta.path, "flag:cpf");
-  assert.deepEqual(cpf.quick_replies, [{ id: "qr.flag-dispute", title: "É um erro" }]);
+  assert.deepEqual(cpf.quickReplies, [{ id: "qr.flag-dispute", title: "É um erro" }]);
   assert.equal((await brain.reply(input("pare"))).actions[0].type, "opt_out");
   assert.equal((await brain.reply({ ...input("oi"), history: [], state: null, isNewConversation: true })).meta.path, "greeting");
   const audio = await brain.reply(input("", { message: { text: "", at: "2026-12-08T14:00:00Z", kind: "unsupported", media: "audio", referral: null, buttonId: null } }));

@@ -10,6 +10,7 @@
   },
   "hours": {
     "timezone": "America/Sao_Paulo",
+    "timezone_label": "horário de Brasília",
     "weekdays": ["mon", "tue", "wed", "thu", "fri"],
     "start": "09:00",
     "end": "18:00",
@@ -39,13 +40,38 @@
   "revisions": { "rounds_per_video": 2 },
   "payment_terms": "Metade quando você aprova o roteiro e metade na entrega, pelo link de pagamento que a equipe manda.",
   "interest_products": ["fotografia", "gestao-de-redes", "podcast", "outro"],
+  "quantity": { "unit_pattern": "v[ií]deo|reel", "label": "vídeo(s)" },
+  "prompt": {
+    "audience": "Quem escreve é quase sempre dono ou dona de pequeno negócio, no celular, entre um cliente e outro. Quer saber se o vídeo serve para o negócio, quanto custa, quanto demora e se dá para confiar.",
+    "package_quantity_rule": "Preço de pacote vai sempre junto da quantidade de vídeos do mesmo pacote.",
+    "examples_where": "Diga que os exemplos estão na página de portfólio do site do estúdio.",
+    "back_to_topic": "volte aos vídeos",
+    "scam_reassurance": "diga que nada se paga antes de aprovar o roteiro"
+  },
+  "buttons": {
+    "qr.prices": { "title": "Ver preços", "ask": "Quanto custa? Quero ver os preços dos pacotes.", "covered_when": ["r\\$\\s*\\d"] },
+    "qr.how-it-works": { "title": "Como funciona", "ask": "Como funciona, do pedido até a entrega?", "covered_when": ["roteiro", "aprova"] },
+    "qr.portfolio": { "title": "Ver portfólio", "ask": "Onde vejo exemplos de vídeos que vocês fizeram?", "covered_when": ["portfólio"] },
+    "qr.lead-time": { "title": "Prazo de entrega", "ask": "Quanto tempo demora para ficar pronto?", "covered_when": ["dias úteis"] },
+    "qr.payment": { "title": "Como pago", "ask": "Como é o pagamento?", "covered_when": ["metade|link de pagamento"] },
+    "qr.monthly-plan": { "title": "Plano mensal", "ask": "Como funciona o plano mensal?", "covered_when": ["plano mensal"] },
+    "qr.close-deal": { "title": "Quero fechar", "code": "ready_to_close" },
+    "qr.person": { "title": "Falar com uma pessoa", "code": "asked_for_person" },
+    "qr.only-person": { "title": "Só com uma pessoa", "code": "asked_for_person" },
+    "qr.flag-dispute": { "title": "É um erro", "code": "flag_disputed" }
+  },
+  "button_order": [
+    { "after": "qr.prices", "ids": ["qr.close-deal", "qr.lead-time", "qr.how-it-works", "qr.portfolio", "qr.payment"] },
+    { "ids": ["qr.prices", "qr.how-it-works", "qr.portfolio", "qr.lead-time"] }
+  ],
   "texts": {
     "intro": "Oi, eu sou o assistente virtual do Estúdio Lume. Tiro dúvidas sobre os vídeos e, quando precisar, passo a conversa para uma pessoa da equipe. Este é o número oficial do Estúdio Lume: nunca pedimos senha, código nem dados de cartão por aqui.",
     "greeting_reply": "Oi, eu sou o assistente virtual do Estúdio Lume. A gente faz vídeos curtos para redes sociais e vídeos institucionais para pequenos negócios. Me conta, para que seria o vídeo?",
     "official_number": "Este é o número oficial do Estúdio Lume: nunca pedimos senha, código nem dados de cartão por aqui.",
     "handoff_in_hours": "Passei sua conversa para uma pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui, não precisa repetir.",
-    "handoff_out_of_hours": "Passei sua conversa para uma pessoa da equipe. O atendimento de pessoas é {{hours.owner}}, e ela responde no próximo dia útil, {{hours.next_slot}}.",
+    "handoff_out_of_hours": "Passei sua conversa para uma pessoa da equipe. O atendimento de pessoas é {{hours.owner}}, e ela responde {{hours.next_slot_from_now}}.",
     "handoff_already_passed": "Já passei sua conversa para a pessoa da equipe. O atendimento de pessoas é {{hours.owner}}, e ela responde {{hours.next_slot}}.",
+    "handoff_already_passed_in_hours": "Já passei sua conversa para a pessoa da equipe. Ela já vai ver tudo o que você escreveu aqui.",
     "handoff_concession": "Desconto e condição fora da tabela quem decide é uma pessoa da equipe. Passei sua conversa para ela.",
     "handoff_payment_method": "Cartão, parcelamento e boleto quem confirma é uma pessoa da equipe. Passei sua conversa para ela.",
     "handoff_price_mismatch": "Esse valor não bate com a tabela que eu tenho. Passei sua conversa para uma pessoa da equipe conferir com você.",
